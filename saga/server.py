@@ -19,6 +19,7 @@ from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .niat import Niat
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
+from .kendali import Kendali
 from .laptop import Laptop
 from .suara import SERUAN, Suara, baca_env, kalimat_jadi
 
@@ -64,6 +65,8 @@ class Tsumii:
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
         self.pengamat.kenangan, self.pengamat.lelucon = self.diari.kenangan, self.akrab.lelucon
         self.laptop = Laptop() if setelan["peka_laptop"] else None
+        self.kendali = Kendali() if setelan["kendali"] else None
+        self.ucapan, self.usul = "", []     # kata-kata pengguna sendiri, dan usulan Claude untuk laptopnya
         self.tertunda = []      # (kejadian laptop, kedaluwarsanya) yang menunggu dia selesai bicara
         self.kabar_lewat = []   # yang terjadi tanpa Claude, untuk diceritakan pada obrolan berikutnya
         self.suit = self.suit_habis = None
@@ -163,11 +166,39 @@ class Tsumii:
         """Ucapan atau ketikan pengguna. Suit dan bola dijalankan program; sisanya untuk Claude."""
         if pisah := self.akrab.dari_ucapan(teks):
             self.kabar_lewat.append(f"(Kalian baru bertemu lagi sesudah {pisah} hari. Akui dengan gengsi bahwa kamu sadar, tanpa membuatnya merasa bersalah.)")
+        self.ucapan = teks
+        if self.kendali:
+            asyncio.create_task(asyncio.to_thread(self.kendali.muat))
+            if jawab := await asyncio.to_thread(self.kendali.jawaban, teks):
+                return await self.kabarkan([jawab])
+            if apa := await asyncio.to_thread(self.kendali.perintah, teks):
+                return await self.kabarkan([await asyncio.to_thread(self.kendali.jalankan, *x) for x in apa])
+            pesan += self.kendali.bekal(teks)
         if self.suit and (tangan := permainan.baca_tangan(teks)):
             return await self.adu_suit(tangan)
         if (apa := permainan.ajakan(teks)) in ("suit", "bola") and await self.mulai_main(apa):
             return
         self.mulai_bicara(pesan + self.akrab.isyarat(teks), dari_pengguna=True, lihat=pantau.minta_dilihat(teks))
+
+    async def kabarkan(self, hasil):
+        """Yang barusan dikerjakan pada laptopnya: disebut dengan rekaman, tanpa menunggu Claude."""
+        await self.potong()
+        self.buku.ditanggapi()
+        self.pengamat.catat_dijawab()
+        await self.suruh_telinga(obrolan=True)
+        kunci = next((k for k, _ in hasil if k == "kendali_gagal"), hasil[-1][0])
+        apa = ", ".join(n for k, n in hasil if k == kunci and n)
+        self.buku.obrolan(f"Kejadian: dia menyuruhmu \"{self.ucapan[:100]}\", dan programnya {'gagal menemukannya' if kunci == 'kendali_gagal' else 'sudah mengerjakannya'}.")
+        self.kabar_lewat = [*self.kabar_lewat, f"(Barusan dia menyuruhmu \"{self.ucapan[:100]}\". Hasilnya: {'tidak ketemu' if kunci == 'kendali_gagal' else 'beres'}.)"][-4:]
+        await self.seru(kunci, f"{apa}. " if apa else "")
+
+    async def turuti_kendali(self):
+        """Usulan Claude yang lolos pemeriksaan. Kalimatnya sudah diucapkan Claude, jadi yang dikabarkan hanya yang gagal atau perlu dijawab."""
+        usul, self.usul = self.usul, []
+        hasil = [await asyncio.to_thread(self.kendali.usul, *x, self.ucapan) for x in usul[:4]] if self.kendali else []
+        print(f"[kendali] {usul} -> {hasil}") if usul else None
+        return ". ".join([f"{n}: nggak ketemu" if k == "kendali_gagal" else f"{n}. Yakin? Simpan dulu kerjaanmu, lalu bilang iya" for k, n in filter(None, hasil)
+                          if k in ("kendali_gagal", "yakin")])
 
     async def mulai_main(self, apa):
         """True bila permainannya dimulai."""
@@ -378,6 +409,8 @@ class Tsumii:
                     kabar.append("Mode fokus dihentikan")
             elif perintah == "niat":
                 self.niat.pasang(isi)
+            elif perintah in ("buka", "tutup", "cari", "atur"):
+                self.usul.append((perintah, isi))
             elif perintah == "panggilan":
                 self.akrab.panggil(isi, pesan)
             elif perintah == "lelucon":
@@ -419,6 +452,7 @@ class Tsumii:
         if bergumam and harian.MINTA.search(pesan):
             pesan += f"\n(Catatan program: {self.harian.untuk_otak()} Pakai angkanya persis.{self.s['bahasa_suara'] == 'ja' and SEBUT_JEPANG or ''})"
         self.mau_nyanyi = self.mau_main = None
+        self.usul = []
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), f"{datetime.now():%H:%M, tanggal %Y-%m-%d} ({HARI[datetime.now().weekday()]})")
         self.nomor += 1
@@ -490,6 +524,7 @@ class Tsumii:
                 olah(mentah[-1], selesai=True)
                 # Potret layar bisa memuat tulisan siapa pun, jadi jawabannya tidak boleh mengubah ingatan.
                 kabar = self.turuti(mentah[-1], pesan) if bergumam and not gambar else ""
+                kabar = ". ".join(filter(None, (kabar, await self.turuti_kendali())))
                 if kabar:
                     antre.put_nowait((urai(mentah[-1])[0], kabar, kabar, asyncio.sleep(0)))
                     await self.siarkan(self.status())
@@ -735,6 +770,8 @@ def buat_app(setelan=None, pantau_nyala=True):
             if saga.s["bahasa_suara"] == "ja":
                 await saga.suara.mulai()
             saga.suara.diperiksa.set()
+        if pantau_nyala and saga.kendali:
+            asyncio.create_task(asyncio.to_thread(saga.kendali.muat))
         panas = asyncio.create_task(pemanasan()) if pantau_nyala else None
         suara = asyncio.create_task(siapkan_suara()) if pantau_nyala else None
         if pantau_nyala and saga.s["tampilan"] == "pojok":

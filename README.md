@@ -44,6 +44,10 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | "ingetin aku makan jam 7 malam" | Dia mengingatkan, dan mengomel sampai tiga kali kalau diabaikan |
 | "aku mau tidur", "lanjut skripsi dulu" | Dia mengingatnya. Kalau kamu malah main game: "katanya mau tidur?" |
 | Klik kanan, lalu **Menengok kalau dipanggil "Tsumii"** | Mik terus menyala, tapi dia hanya menanggapi kalau namanya kamu sebut. Klik lagi untuk mematikan miknya |
+| "buka chrome", "buka folder download", "tutup discord" | Dia membuka atau menutupnya |
+| "puterin lagu yoasobi di youtube", "cari resep nasi goreng di google" | Dia membukakan hasil pencariannya |
+| "volume 30", "kecilin suaranya", "next lagu", "tampilkan desktop", "kunci laptop" | Dia mengaturnya |
+| "matiin laptop", "restart laptop" | Dia bertanya dulu; baru jalan kalau kamu jawab "iya", dan masih bisa dibatalkan selama 30 detik |
 | "main suit yuk", "main bola", "tebak-tebakan", atau klik kanan, **Main bareng** | Main bersama; bolanya kamu lempar dengan mouse dan dia yang mengejar |
 | "nyanyi dong", atau klik kanan, **Nyanyi dong** | Dia menyanyi. Klik dia sekali untuk menghentikannya |
 | "temenin aku ngerjain laporan 25 menit" | Mode fokus: dia diam, kecuali kamu kabur ke hiburan |
@@ -92,6 +96,8 @@ Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru 
 **Peka terhadap laptopnya.** Baterai menipis, charger dicabut, internet putus, unduhan selesai, dan USB dicolok dibaca dari Windows oleh kode biasa, lalu ditanggapi dengan rekaman suara tanpa memanggil Claude. Dari folder unduhan hanya dilihat ada tidaknya berkas yang selesai; namanya tidak disimpan dan tidak dikirim. Matikan dengan `"peka_laptop": false`.
 
 **Buku harian dari sudut pandangnya.** Tiap malam proses Claude tersendiri menulis beberapa kalimat dari hitungan kegiatan dan potongan obrolan hari itu, yang sebelumnya memang sudah dikirim ke Claude saat mengobrol. Hasilnya di `.diari.json`, paling banyak 90 halaman, dan sesekali diungkitnya. Hitungan begadang dan "berapa hari yang lalu" dihitung kode.
+
+**Mengendalikan laptop tanpa memberi Claude kendali.** Perintah yang jelas dikenali `saga/kendali.py` dan langsung dijalankan tanpa Claude. Yang samar ("bukain yang buat ngedit foto") ditafsirkan Claude menjadi baris seperti `@buka Photos`, lalu diperiksa lagi. Yang bisa dijalankan hanya aplikasi di menu Start, folder umum, alamat https, pencarian, volume, tombol media, dan daya. Tidak ada perintah bebas, penghapusan berkas, atau pengetikan. Entri seperti "Uninstall" dan "Restore Database" dikecualikan. Usulan yang tidak cocok dengan ucapanmu sendiri ditolak, jadi judul jendela tidak bisa menyuruhnya. Menutup aplikasi sama seperti menekan tombol X. Untuk permintaan yang samar, daftar nama aplikasimu ikut dikirim ke Claude. Matikan semuanya dengan `"kendali": false`.
 
 **Keakraban yang tumbuh pelan.** Hubungannya melewati empat tahap: masih canggung, mulai akrab, sudah terbiasa, dan sangat akrab. `saga/akrab.py` menghitungnya dari hari yang sungguh kalian lewati bersama (mengobrol, bermain, mengelus, berterima kasih). Tiap hari ada jatahnya, jadi tidak bisa dikebut; tahap terakhir butuh setidaknya 15 hari. Tahapnya tidak turun kalau dia diusili atau lama ditinggal.
 

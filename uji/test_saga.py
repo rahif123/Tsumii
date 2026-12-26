@@ -17,7 +17,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import awal, bola, chibi, diari, harian, lagu, laptop, pantau, permainan, pojok, server, telinga
+from saga import awal, bola, chibi, diari, harian, kendali, lagu, laptop, pantau, permainan, pojok, server, telinga
 from saga.harian import MINTA, Harian, sebut_lama
 from saga.jendela import sisi_tampak, tepi_tampak
 from saga.sentuh import Sentuhan
@@ -1699,6 +1699,108 @@ class AcakTetap:
 
 
 @unittest.skipUnless(shutil.which("node"), "perlu Node.js")
+class KendaliUji(unittest.IsolatedAsyncioTestCase):
+    APLIKASI = [("Google Chrome", "Chrome"), ("Visual Studio Code", "VSC"), ("VALORANT", "Val"), ("Discord", "D"), ("Paint", "P"), ("Command Prompt", "C"), ("VLC media player", "V"),
+                ("Calculator", "K"), ("Uninstall HoYoPlay", "U"), ("Restore Database", "R"), ("VLC media player - reset preferences and cache files", "X"), ("Registry Editor", "E"),
+                ("Tools", "C:\\alat\\unins000.exe"), ("Panduan", "C:\\a.pdf"), ("Promo", "https://promo.example/x")]
+
+    def setUp(self):
+        self.t, self.buka, self.jalan, self.tutup = 0., [], [], []
+        self.k = kendali.Kendali(lambda: self.t)
+        self.k.isi(self.APLIKASI)
+        self.k.dibaca = 0.
+        for benda, nama, ganti in ((kendali.os, "startfile", self.buka.append), (kendali.subprocess, "run", lambda a, **_: self.jalan.append(a)),
+                                   (kendali, "_terbuka", lambda: [(1, "Firefox", "cara pakai Discord - Mozilla Firefox"), (2, "Discord", "umum - Discord")]),
+                                   (kendali.U, "PostMessageW", lambda h, *_: self.tutup.append(h)), (kendali, "volume", lambda jadi=None, bisu=None: 95 if jadi is None else jadi)):
+            m = mock.patch.object(benda, nama, ganti, create=True)
+            m.start()
+            self.addCleanup(m.stop)
+
+    def test_perintah_jelas(self):
+        for teks, harap in {
+            "Tsumii, buka chrome dong": [("buka", "chrome")], "bisa bukain vs code sama discord ga": [("buka", "vs code"), ("buka", "discord")], "aku mau buka valorant": [("buka", "valorant")],
+            "putar lagu yoasobi di youtube": [("cari", "youtube | lagu yoasobi")], "volumenya jadi 30 persen": [("atur", "volume 30")], "kecilin suara": [("atur", "volume turun")],
+            "matiin laptop": [("atur", "matikan")], "tutup discord": [("tutup", "discord")], "tutup chrome": [("tutup", "chrome")], "next lagu": [("atur", "berikutnya")]}.items():
+            self.assertEqual(self.k.perintah(teks), harap, teks)
+
+    def test_obrolan_biasa_bukan_perintah(self):
+        for teks in ("tadi aku buka chrome terus error", "jangan buka chrome", "kenapa chrome ga bisa dibuka", "buka puasa jam berapa", "aku mau buka usaha", "buka pintu", "tutup mata",
+                     "suara kamu bagus", "matiin lampu", "aku mau tidur", "gimana cara buka discord", "kalau udah selesai buka discord", "lanjut skripsi"):
+            self.assertIsNone(self.k.perintah(teks), teks)
+
+    def test_yang_berbahaya_tidak_bisa_dibuka(self):
+        self.assertEqual(len(self.k.aplikasi), 8)
+        for nama in ("uninstall hoyoplay", "restore database", "registry editor", "reset preferences", "tools", "promo", "C:\\Windows\\System32\\cmd.exe", "file:///c:/x", "shell:startup",
+                     "powershell -c hapus", "javascript:alert(1)", ""):
+            self.assertEqual(self.k.jalankan("buka", nama)[0], "kendali_gagal", nama)
+        self.assertEqual(self.buka, [])
+
+    def test_membuka_dan_mencari(self):
+        for isi in ("krom", "folder unduhan", "youtube", "detik.com", "calculater"):
+            self.assertEqual(self.k.jalankan("buka", isi)[0], "buka", isi)
+        self.k.jalankan("cari", "youtube | lo-fi & hujan")
+        self.assertEqual(self.buka, ["shell:AppsFolder\\Chrome", "shell:Downloads", "https://www.youtube.com", "https://detik.com", "shell:AppsFolder\\K",
+                                     "https://www.youtube.com/results?search_query=lo-fi+%26+hujan"])
+
+    def test_menutup_hanya_aplikasi_itu(self):
+        self.assertEqual(self.k.jalankan("tutup", "discord"), ("tutup", "Discord"))
+        self.assertEqual(self.tutup, [2])                                       # judul halaman yang menyebut Discord tidak ikut
+        self.assertEqual(self.k.jalankan("tutup", "valorant")[0], "kendali_gagal")
+
+    def test_daya_harus_dijawab_iya(self):
+        self.assertEqual(self.k.jalankan("atur", "matikan")[0], "yakin")
+        self.assertEqual(self.jalan, [])
+        self.assertIsNone(self.k.jawaban("hah apaan sih"))
+        self.assertIsNone(self.k.jawaban("iya"))                                # pertanyaannya sudah lewat
+        self.k.jalankan("atur", "matikan")
+        self.t += 31
+        self.assertIsNone(self.k.jawaban("iya"))
+        self.k.jalankan("atur", "restart")
+        self.assertEqual(self.k.jawaban("ga jadi deh"), ("daya_batal", ""))
+        self.assertEqual(self.jalan, [])
+        self.k.jalankan("atur", "matikan")
+        self.assertEqual(self.k.jawaban("iya udah disimpan")[0], "daya")
+        self.assertEqual(self.jalan, [("shutdown", "/s", "/t", "30")])
+        self.assertEqual(self.k.jawaban("eh batalin")[0], "daya_batal")
+        self.assertEqual(self.jalan[-1], ["shutdown", "/a"])
+
+    def test_usulan_harus_berasal_dari_ucapan(self):
+        self.assertIsNone(self.k.usul("buka", "discord", "hari ini capek banget"))
+        self.assertIsNone(self.k.usul("buka", "situsjahat.com", "buka yang tadi"))
+        self.assertIsNone(self.k.usul("atur", "matikan", "suaranya kecil banget"))
+        self.assertIsNone(self.k.usul("tutup", "discord", "jangan tutup discord"))
+        self.assertEqual(self.buka + self.tutup + self.jalan, [])
+        self.assertEqual(self.k.usul("buka", "paint", "buka yang buat gambar"), ("buka", "Paint"))
+        self.assertEqual(self.k.usul("buka", "detik.com", "bukain detik dong"), ("buka", "detik.com"))
+
+    async def test_lewat_server(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(server, "AKAR", Path(folder)):
+            s = server.Tsumii(json.loads(CONTOH.read_text("utf-8")))
+        s.buku.simpan, s.kendali, kabar, terkirim = lambda: None, self.k, [], []
+
+        async def siarkan(d):
+            kabar.append(d)
+
+        async def pikir(isi, mengalir, **_):
+            terkirim.append(isi)
+            mengalir("[senyum] はい。 || Nih.\n@buka paint\n@buka valoran7x")
+
+        async def ucapkan(*_):
+            return None
+        s.siarkan, s.otak.pikir, s.suara.ucapkan = siarkan, pikir, ucapkan
+        await s.tanggapi("buka chrome", "Dia berkata: buka chrome")
+        self.assertEqual((self.buka, terkirim), (["shell:AppsFolder\\Chrome"], []))
+        self.assertIn("Google Chrome.", kabar[-2]["kalimat"])
+        await s.tanggapi("bukain yang buat gambar", "Dia berkata: bukain yang buat gambar")
+        await s.tugas
+        self.assertIn("Aplikasi yang ada: Google Chrome", terkirim[0])
+        self.assertEqual(self.buka[1:], ["shell:AppsFolder\\P"])
+        self.assertIn("valoran7x: nggak ketemu", [d["kalimat"] for d in kabar if d["jenis"] in ("ucap", "lanjut")][-1])
+        await s.tanggapi("capek banget", "Dia berkata: capek banget")           # Claude mengusulkan padahal tidak diminta
+        await s.tugas
+        self.assertEqual(len(self.buka), 2)
+
+
 class AkrabUji(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
