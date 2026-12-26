@@ -36,7 +36,7 @@ NAMA_CANTIK = {
     "code": "VS Code", "cursor": "Cursor", "windowsterminal": "Terminal",
     "msedge": "Edge", "chrome": "Chrome", "firefox": "Firefox", "brave": "Brave",
     "winword": "Word", "excel": "Excel", "powerpnt": "PowerPoint",
-    "explorer": "File Explorer", "blender": "Blender", "spotify": "Spotify",
+    "explorer": "File Explorer", "taskmgr": "Task Manager", "blender": "Blender", "spotify": "Spotify",
     "discord": "Discord", "whatsapp": "WhatsApp", "whatsapp.root": "WhatsApp",
     "telegram": "Telegram", "olk": "Outlook", "powershell": "PowerShell",
 }

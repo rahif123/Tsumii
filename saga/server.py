@@ -66,6 +66,7 @@ class Tsumii:
         self.pengamat.kenangan, self.pengamat.lelucon = self.diari.kenangan, self.akrab.lelucon
         self.laptop = Laptop() if setelan["peka_laptop"] else None
         self.kendali = Kendali() if setelan["kendali"] else None
+        self.ucapan_lalu, self.saat_ucapan = "", -1e9
         self.ucapan, self.usul = "", []     # kata-kata pengguna sendiri, dan usulan Claude untuk laptopnya
         self.tertunda = []      # (kejadian laptop, kedaluwarsanya) yang menunggu dia selesai bicara
         self.kabar_lewat = []   # yang terjadi tanpa Claude, untuk diceritakan pada obrolan berikutnya
@@ -135,7 +136,7 @@ class Tsumii:
                         continue
                 await self.siarkan({"jenis": "terdengar", "teks": d["teks"]})
                 await self.tanggapi(d["teks"], f"Dia berkata ({sela}lewat mik, bisa salah dengar): {d['teks'][:1000]}"
-                                  + (f"\n(Tebakan lain pengenal suaranya: {' / '.join(d['lain'])[:600]})" if d.get("lain") else ""))
+                                  + (f"\n(Tebakan lain pengenal suaranya: {' / '.join(d['lain'])[:600]})" if d.get("lain") else ""), d.get("lain") or ())
             elif "sela" in d:
                 self.disela = True
                 await self.potong()
@@ -162,17 +163,20 @@ class Tsumii:
             except (ConnectionError, OSError, RuntimeError):
                 pass                # baru saja dimatikan
 
-    async def tanggapi(self, teks, pesan):
+    async def tanggapi(self, teks, pesan, lain=()):
         """Ucapan atau ketikan pengguna. Suit dan bola dijalankan program; sisanya untuk Claude."""
         if pisah := self.akrab.dari_ucapan(teks):
             self.kabar_lewat.append(f"(Kalian baru bertemu lagi sesudah {pisah} hari. Akui dengan gengsi bahwa kamu sadar, tanpa membuatnya merasa bersalah.)")
-        self.ucapan = teks
+        self.ucapan_lalu = self.ucapan if time.monotonic() - self.saat_ucapan < 90 else ""
+        self.ucapan, self.saat_ucapan = teks, time.monotonic()
         if self.kendali:
             asyncio.create_task(asyncio.to_thread(self.kendali.muat))
             if jawab := await asyncio.to_thread(self.kendali.jawaban, teks):
                 return await self.kabarkan([jawab])
-            if apa := await asyncio.to_thread(self.kendali.perintah, teks):
-                return await self.kabarkan([await asyncio.to_thread(self.kendali.jalankan, *x) for x in apa])
+            if apa := await asyncio.to_thread(lambda: self.kendali.perintah(teks) or self.kendali.dari_tebakan(teks, lain)):
+                hasil = [await asyncio.to_thread(self.kendali.jalankan, *x) for x in apa]
+                print(f"[kendali] {teks[:80]!r} -> {hasil}")
+                return await self.kabarkan(hasil)
             pesan += self.kendali.bekal(teks)
         if self.suit and (tangan := permainan.baca_tangan(teks)):
             return await self.adu_suit(tangan)
@@ -186,19 +190,29 @@ class Tsumii:
         self.buku.ditanggapi()
         self.pengamat.catat_dijawab()
         await self.suruh_telinga(obrolan=True)
-        kunci = next((k for k, _ in hasil if k == "kendali_gagal"), hasil[-1][0])
-        apa = ", ".join(n for k, n in hasil if k == kunci and n)
-        self.buku.obrolan(f"Kejadian: dia menyuruhmu \"{self.ucapan[:100]}\", dan programnya {'gagal menemukannya' if kunci == 'kendali_gagal' else 'sudah mengerjakannya'}.")
-        self.kabar_lewat = [*self.kabar_lewat, f"(Barusan dia menyuruhmu \"{self.ucapan[:100]}\". Hasilnya: {'tidak ketemu' if kunci == 'kendali_gagal' else 'beres'}.)"][-4:]
+        gagal = next((k for k, _ in hasil if k in ("kendali_gagal", "belum_tutup")), "")
+        kunci = gagal or next((k for k, _ in hasil if k == "yakin"), "") or (hasil[0][0] if len({k for k, _ in hasil}) == 1 else "atur")
+        apa = ", ".join(n for k, n in hasil if n and (k == kunci or not gagal and kunci == "atur"))
+        akhir = {"kendali_gagal": "gagal menemukannya", "belum_tutup": "sudah mencoba, tapi jendelanya masih terbuka"}.get(gagal, "sudah mengerjakannya")
+        self.buku.obrolan(f"Kejadian: dia menyuruhmu \"{self.ucapan[:100]}\", dan programnya {akhir}.")
+        self.kabar_lewat = [*self.kabar_lewat, f"(Barusan dia menyuruhmu \"{self.ucapan[:100]}\". Programnya {akhir}.)"][-4:]
+        if not gagal:
+            self.ucapan = ""
         await self.seru(kunci, f"{apa}. " if apa else "")
 
     async def turuti_kendali(self):
         """Usulan Claude yang lolos pemeriksaan. Kalimatnya sudah diucapkan Claude, jadi yang dikabarkan hanya yang gagal atau perlu dijawab."""
-        usul, self.usul = self.usul, []
-        hasil = [await asyncio.to_thread(self.kendali.usul, *x, self.ucapan) for x in usul[:4]] if self.kendali else []
+        usul, self.usul, ucapan = self.usul, [], self.ucapan
+        hasil = [await asyncio.to_thread(self.kendali.usul, *x, ucapan, self.ucapan_lalu) for x in usul[:4]] if self.kendali else []
         print(f"[kendali] {usul} -> {hasil}") if usul else None
-        return ". ".join([f"{n}: nggak ketemu" if k == "kendali_gagal" else f"{n}. Yakin? Simpan dulu kerjaanmu, lalu bilang iya" for k, n in filter(None, hasil)
-                          if k in ("kendali_gagal", "yakin")])
+        if any(h and h[0] in ("buka", "tutup") for h in hasil):
+            self.ucapan = ""        # permintaannya selesai, jangan dianggap masih berlaku di kalimat berikutnya
+        kata = {"kendali_gagal": "{}: nggak ketemu", "belum_tutup": "{}: masih terbuka", "yakin": "{}. Yakin? Simpan dulu kerjaanmu, lalu bilang iya"}
+        kabar = [kata[h[0]].format(h[1]) for h in hasil if h and h[0] in kata]
+        # Claude sudah telanjur bilang "kubukain", jadi yang ditolak harus diakui.
+        if not pantau.JANGAN.search(ucapan):
+            kabar += [f"{i}: belum kujalankan. Kalau mau, bilang \"{t} {i}\"" for (t, i), h in zip(usul, hasil) if h is None and t in ("buka", "tutup")]
+        return ". ".join(kabar)
 
     async def mulai_main(self, apa):
         """True bila permainannya dimulai."""

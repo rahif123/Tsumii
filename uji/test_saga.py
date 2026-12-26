@@ -21,7 +21,7 @@ from saga import awal, bola, chibi, diari, harian, kendali, lagu, laptop, pantau
 from saga.harian import MINTA, Harian, sebut_lama
 from saga.jendela import sisi_tampak, tepi_tampak
 from saga.sentuh import Sentuhan
-from saga.ingatan import Ingatan, baca_waktu, tanpa_perintah, usulan
+from saga.ingatan import Ingatan, baca_waktu, pisah_perintah, tanpa_perintah, usulan
 from saga.niat import Niat
 from saga.server import AKAR, Tsumii, baca_setelan
 from saga.akrab import Akrab
@@ -408,6 +408,15 @@ class IngatanUji(unittest.TestCase):
         teks = "[malu] はいはい。 || Iya, iya.\n@pengingat 22:00 | tidur\n@ingat Suka kopi"
         self.assertEqual(baris_jadi(tanpa_perintah(teks), True)[0], [("malu", "はいはい。", "Iya, iya.")])
         self.assertEqual(usulan(teks), [("pengingat", "22:00 | tidur"), ("ingat", "Suka kopi")])
+
+    def test_perintah_di_ujung_kalimat(self):
+        teks = "[malu] べ、別に。|| B-bukannya mau bantuin, ya. @buka Task Manager @pengingat 16:25 | siap-siap basket\n[senyum] うん。|| Iya."
+        self.assertEqual(usulan(teks), [("buka", "Task Manager"), ("pengingat", "16:25 | siap-siap basket")])
+        self.assertEqual([k for *_, k in baris_jadi(tanpa_perintah(teks), True)[0]], ["B-bukannya mau bantuin, ya.", "Iya."])
+        for n in range(len(teks)):                                          # sambil mengalir pun tidak pernah ikut terucap
+            self.assertNotRegex(tanpa_perintah(teks[:n]), "@")
+        self.assertEqual(usulan("kirim ke budi@buka.com, atau @budi"), [])
+        self.assertEqual(pisah_perintah("ya. @buka Paint"), "ya.\n@buka Paint")
 
     def test_mode_fokus(self):
         t = [0.0]
@@ -1701,17 +1710,21 @@ class AcakTetap:
 @unittest.skipUnless(shutil.which("node"), "perlu Node.js")
 class KendaliUji(unittest.IsolatedAsyncioTestCase):
     APLIKASI = [("Google Chrome", "Chrome"), ("Visual Studio Code", "VSC"), ("VALORANT", "Val"), ("Discord", "D"), ("Paint", "P"), ("Command Prompt", "C"), ("VLC media player", "V"),
-                ("Calculator", "K"), ("Uninstall HoYoPlay", "U"), ("Restore Database", "R"), ("VLC media player - reset preferences and cache files", "X"), ("Registry Editor", "E"),
+                ("Calculator", "K"), ("Task Manager", "T"), ("Uninstall HoYoPlay", "U"), ("Restore Database", "R"), ("VLC media player - reset preferences and cache files", "X"), ("Registry Editor", "E"),
                 ("Tools", "C:\\alat\\unins000.exe"), ("Panduan", "C:\\a.pdf"), ("Promo", "https://promo.example/x")]
 
     def setUp(self):
         self.t, self.buka, self.jalan, self.tutup = 0., [], [], []
-        self.k = kendali.Kendali(lambda: self.t)
+        self.folder = {"webporto": ("web porto", "C:\\d\\web porto"), "tugas": ("Tugas", "C:\\d\\Tugas"), "kpindikatormutu": ("KP Indikator Mutu", "C:\\d\\KP Indikator Mutu")}
+        self.k = kendali.Kendali(lambda: self.t, lambda: self.folder)
+        self.k.muat_folder()
+        self.masih = set()
         self.k.isi(self.APLIKASI)
         self.k.dibaca = 0.
         for benda, nama, ganti in ((kendali.os, "startfile", self.buka.append), (kendali.subprocess, "run", lambda a, **_: self.jalan.append(a)),
                                    (kendali, "_terbuka", lambda: [(1, "Firefox", "cara pakai Discord - Mozilla Firefox"), (2, "Discord", "umum - Discord")]),
-                                   (kendali.U, "PostMessageW", lambda h, *_: self.tutup.append(h)), (kendali, "volume", lambda jadi=None, bisu=None: 95 if jadi is None else jadi)):
+                                   (kendali.U, "PostMessageW", lambda h, *_: self.tutup.append(h)), (kendali, "_masih", lambda h: h in self.masih),
+                                   (kendali, "_proses", lambda exe: [mock.Mock(terminate=lambda: self.jalan.append(exe))] if exe == "discord.exe" else []), (kendali.time, "sleep", lambda _: None), (kendali, "volume", lambda jadi=None, bisu=None: 95 if jadi is None else jadi)):
             m = mock.patch.object(benda, nama, ganti, create=True)
             m.start()
             self.addCleanup(m.stop)
@@ -1729,7 +1742,7 @@ class KendaliUji(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.k.perintah(teks), teks)
 
     def test_yang_berbahaya_tidak_bisa_dibuka(self):
-        self.assertEqual(len(self.k.aplikasi), 8)
+        self.assertEqual(len(self.k.aplikasi), 9)
         for nama in ("uninstall hoyoplay", "restore database", "registry editor", "reset preferences", "tools", "promo", "C:\\Windows\\System32\\cmd.exe", "file:///c:/x", "shell:startup",
                      "powershell -c hapus", "javascript:alert(1)", ""):
             self.assertEqual(self.k.jalankan("buka", nama)[0], "kendali_gagal", nama)
@@ -1744,8 +1757,43 @@ class KendaliUji(unittest.IsolatedAsyncioTestCase):
 
     def test_menutup_hanya_aplikasi_itu(self):
         self.assertEqual(self.k.jalankan("tutup", "discord"), ("tutup", "Discord"))
-        self.assertEqual(self.tutup, [2])                                       # judul halaman yang menyebut Discord tidak ikut
+        self.assertEqual((self.tutup, self.jalan), ([2], ["discord.exe"]))      # judul halaman yang menyebut Discord tidak ikut; sisanya di pojok taskbar diakhiri
+        self.masih = {1}
+        self.assertEqual(self.k.jalankan("tutup", "firefox"), ("belum_tutup", "Firefox"))
+        self.assertEqual(self.jalan, ["discord.exe"])                           # yang lain tidak pernah dipaksa
         self.assertEqual(self.k.jalankan("tutup", "valorant")[0], "kendali_gagal")
+
+    def test_dua_perintah_sekaligus(self):
+        for teks in ("buka task manager terus tutup discord", "Buka Task Manager, tutup Discord.", "buka task manager tutup discord"):
+            self.assertEqual(self.k.perintah(teks), [("buka", "task manager"), ("tutup", "discord")], teks)
+        self.assertEqual(self.k.perintah("buka chrome terus kecilin suara"), [("buka", "chrome"), ("atur", "volume turun")])
+
+    def test_folder_mana_pun(self):
+        for teks, harap in {"buka folder web porto": "web porto", "Kamu bisa buka folder webporto.": "web porto", "Tsumii, buka holder tugas dong.": "Tugas", "buka folder tugas aku": "Tugas",
+                            "buka folder kp": "KP Indikator Mutu", "buka folder indikator mutu": "KP Indikator Mutu", "buka folder web forto": "web porto", "buka web porto": "web porto"}.items():
+            (tindakan, isi), = self.k.perintah(teks)
+            self.assertEqual(self.k.jalankan(tindakan, isi), ("buka", harap), teks)
+        for teks in ("buka folder yang tadi", "buka foldernya", "buka folder resep masakan", "buka indikator"):
+            self.assertIsNone(self.k.perintah(teks), teks)
+        self.t += 61
+        self.folder = {**self.folder, "resepmasakan": ("Resep Masakan", "C:\\d\\Resep")}     # baru dibuat
+        self.assertEqual(self.k.perintah("buka folder resep masakan"), [("buka", "folder resep masakan")])
+
+    def test_pindai_folder_melewati_isi_perut(self):
+        with tempfile.TemporaryDirectory() as t:
+            for n in ("Tugas/Kuliah Semester 5", "node_modules/x", ".git/y"):
+                (Path(t) / n).mkdir(parents=True)
+            with mock.patch.object(kendali.os.path, "expanduser", lambda _: t), mock.patch.object(kendali.os.path, "isdir", lambda p: str(p).startswith(t)), \
+                    mock.patch("winreg.QueryValueEx", lambda *_: (t, 1)):
+                self.assertEqual(sorted(kendali.pindai_folder()), ["kuliahsemester5", "tugas"])
+
+    def test_salah_dengar(self):
+        for teks in ("buka taskmanager", "buka tas manager", "buka task menejer", "buka tes manager"):
+            self.assertEqual([self.k.temukan(b, False)[1] for _, b in self.k.perintah(teks)], ["Task Manager"], teks)
+        self.assertEqual(self.k.perintah("tutup diskord"), [("tutup", "diskord")])
+        self.assertEqual(self.k.dari_tebakan("Buka Invest Manager.", ["Buka task manager."]), [("buka", "task manager")])
+        self.assertIsNone(self.k.dari_tebakan("aku mau tidur", ["buka discord"]))
+        self.assertIsNone(self.k.dari_tebakan("tadi buka invest", ["buka discord"]))
 
     def test_daya_harus_dijawab_iya(self):
         self.assertEqual(self.k.jalankan("atur", "matikan")[0], "yakin")
@@ -1769,9 +1817,15 @@ class KendaliUji(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.k.usul("buka", "situsjahat.com", "buka yang tadi"))
         self.assertIsNone(self.k.usul("atur", "matikan", "suaranya kecil banget"))
         self.assertIsNone(self.k.usul("tutup", "discord", "jangan tutup discord"))
+        self.assertIsNotNone(self.k.bekal("discordnya ditutup aja"))
         self.assertEqual(self.buka + self.tutup + self.jalan, [])
         self.assertEqual(self.k.usul("buka", "paint", "buka yang buat gambar"), ("buka", "Paint"))
+        self.assertEqual(self.k.usul("tutup", "discord", "tolong discordnya ditutup aja"), ("tutup", "Discord"))
         self.assertEqual(self.k.usul("buka", "detik.com", "bukain detik dong"), ("buka", "detik.com"))
+        self.assertIsNone(self.k.usul("buka", "Task Manager", "Task Manager."))
+        self.assertIsNone(self.k.usul("buka", "paint", "capek banget", "Buka Invest Manager."))
+        self.assertEqual(self.k.usul("buka", "folder web porto", "Nggak kebuka sumii.", "buka folder itu"), ("buka", "web porto"))
+        self.assertEqual(self.k.usul("buka", "Task Manager", "Task Manager.", "Buka Invest Manager."), ("buka", "Task Manager"))
 
     async def test_lewat_server(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(server, "AKAR", Path(folder)):
@@ -1783,7 +1837,7 @@ class KendaliUji(unittest.IsolatedAsyncioTestCase):
 
         async def pikir(isi, mengalir, **_):
             terkirim.append(isi)
-            mengalir("[senyum] はい。 || Nih.\n@buka paint\n@buka valoran7x")
+            mengalir("[senyum] はい。 || Nih.\n@buka paint @buka valoran7x")
 
         async def ucapkan(*_):
             return None
@@ -1799,6 +1853,7 @@ class KendaliUji(unittest.IsolatedAsyncioTestCase):
         await s.tanggapi("capek banget", "Dia berkata: capek banget")           # Claude mengusulkan padahal tidak diminta
         await s.tugas
         self.assertEqual(len(self.buka), 2)
+        self.assertIn('paint: belum kujalankan', [d["kalimat"] for d in kabar if d["jenis"] in ("ucap", "lanjut")][-1])
 
 
 class AkrabUji(unittest.IsolatedAsyncioTestCase):

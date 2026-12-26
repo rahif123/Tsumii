@@ -4,6 +4,7 @@ Tidak ada perintah bebas. Yang bisa dijalankan hanya daftar di sini: aplikasi ya
 tombol media, volume, dan daya. Perintah yang jelas dijalankan langsung; yang tidak jelas ditebak Claude lewat baris "@",
 lalu diperiksa lagi di sini. Menutup selalu lewat jalan biasa, jadi aplikasi tetap menanyakan berkas yang belum disimpan.
 """
+import collections
 import ctypes
 import difflib
 import json
@@ -84,17 +85,21 @@ VOLUME = re.compile(r"(?:(?:atur|set|jadi(?:in|kan)|ubah)\w* )?(?:volume|suara)(
 BUKAN = re.compile(r"\b(?:tadi|kemarin|kenapa|gimana|gmn|bagaimana|cara|kalau|kalo|pas|sudah|udah|waktu|pernah|habis|abis|besok|nanti|apa(?:kah)?)\b", re.I)
 AWAL = re.compile(rf"^(?:(?:{_NAMA}|eh|hei|hey|hai|halo|oi|woi|tolong|tlg|coba|bisa|boleh|dong|minta|mau|aku|ku|kamu|kau|please|sekarang|ya|oke|ok)[, ]+)+", re.I)
 AKHIR = re.compile(rf"(?:[, ]+(?:dong|donk|ya|yah|deh|sih|sekarang|aja|please|bentar|dulu|makasih|gih|yuk|kah|ga|gak|nggak|buat aku|buatku|untukku|{_NAMA}))+$", re.I)
-BUKA = re.compile(r"(?:buka(?:in|kan)?|nyala(?:in|kan)|jalan(?:in|kan)|open|start)(?: (?:aplikasi|app|program|game|situs|web|website|folder))?(?:nya)? (.+)", re.I)
-TUTUP = re.compile(r"(?:tutup(?:in|kan)?|close|keluar(?:in|kan)? dari)(?: (?:aplikasi|app|program|game|jendela))?(?:nya)? (.+)", re.I)
+BUKA = re.compile(r"(?:buka(?:in|kan)?|nyala(?:in|kan)|jalan(?:in|kan)|open|start)(?: (?:aplikasi|app|program|game|situs|website))?(?:nya)? (.+)", re.I)
+TUTUP = re.compile(r"(?:tutup(?:in|kan)?|close|matiin|matikan|keluar(?:in|kan)? dari)(?: (?:aplikasi|app|program|game|jendela))?(?:nya)? (.+)", re.I)
 MENCARI = re.compile(r"(?:cari(?:in|kan)?|search|putar(?:in|kan)?|puter(?:in)?|play|setel(?:in|kan)?|tonton) (.+?) (?:di|lewat|pakai) (youtube|yutub|yt|google|maps|google maps)", re.I)
-PISAH = re.compile(r"\s*(?:,|\bdan\b|\bsama\b|\bterus\b|\blalu\b|&)\s*(?:buka(?:in|kan)? |tutup(?:in|kan)? )?", re.I)
+PISAH = re.compile(r"\s*(?:,|\b(?:dan|sama|terus|trus|lalu|habis itu)\b|&)\s*|\s+(?=(?:buka|tutup)(?:in|kan)? )", re.I)
+KOSONG = {"folder", "foldernya", "aplikasi", "aplikasinya", "game", "gamenya", "program", "itu", "ini", "yang itu", "yang tadi", "lagi"}
+# Tombol X hanya menyembunyikannya ke pojok taskbar. Tidak ada berkas yang bisa hilang di sini, jadi prosesnya ikut diakhiri.
+RESIDEN = {"discord": "discord.exe", "spotify": "spotify.exe", "telegram": "telegram.exe"}
+LEWATI = {"node_modules", "windows", "program files", "program files (x86)", "programdata", "appdata", "perflogs", "recovery", "venv", "system volume information", "winreagent"}
 YA = re.compile(r"(?:iya+|ya+|yakin|gas+|oke|ok|boleh|lanjut|betul|he ?eh|sip|udah)(?: (?:iya|ya|yakin|dong|deh|aja|udah|sudah|gas|matiin|matikan|lanjut|oke|disimpan|kok))*", re.I)
 BATAL = re.compile(r"\b(?:batal\w*|jangan|ga jadi|gak jadi|nggak jadi|enggak|nggak|tidak|cancel|stop)\b", re.I)
 # Kata yang membuat usulan Claude masuk akal. Judul jendela saja tidak pernah cukup untuk menjalankan sesuatu.
 MEMINTA = {
-    "buka": re.compile(r"\b(?:buka|nyala|jalan|open|start|main|putar|puter|tampil|lihat|liat|masuk|ke|pakai|pake|mau|butuh)\w*", re.I),
+    "buka": re.compile(r"\b(?:di)?(?:buka|nyala|jalan|open|start|main|putar|puter|tampil|lihat|liat|masuk|ke|pakai|pake|mau|butuh)\w*", re.I),
     "cari": re.compile(r"\b(?:cari|search|googling|putar|puter|play|setel|tonton|nonton|dengar|denger|buka)\w*", re.I),
-    "tutup": re.compile(r"\b(?:tutup|close|keluar|mati|udahan|hilang)\w*", re.I),
+    "tutup": re.compile(r"\b(?:di)?(?:tutup|close|keluar|mati|udahan|hilang)\w*", re.I),
     "atur": re.compile(r"\b(?:volume|suara|lagu|musik|video|bisu|mute|keras|pelan|kecil|besar|gede|berisik|jendela|desktop|layar|kunci|lock|mati|shut|restart|reboot|tidur|sleep|laptop|komputer|next|skip|pause|jeda|lanjut|stop)\w*", re.I),
 }
 
@@ -112,8 +117,9 @@ class Kendali:
     SEGAR = 1800            # detik sebelum daftar aplikasinya dibaca ulang
     TUNGGU = 30             # detik menunggu "iya" sebelum laptopnya dimatikan
 
-    def __init__(self, jam=time.monotonic):
+    def __init__(self, jam=time.monotonic, pindai=None):
         self.jam, self.aplikasi, self.dibaca = jam, {}, -1e9
+        self.pindai, self.folder, self.dipindai = pindai or pindai_folder, {}, -1e9
         self.ditanya = None         # (tindakan daya, kedaluwarsa)
         self.berjalan = -1e9        # hitungan mundur daya yang masih bisa dibatalkan, sampai saat ini
 
@@ -123,6 +129,7 @@ class Kendali:
         if self.jam() - self.dibaca < self.SEGAR:
             return
         self.dibaca = self.jam()
+        self.muat_folder()
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
                                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress"],
@@ -130,6 +137,10 @@ class Kendali:
             self.isi([(x["Name"], x["AppID"]) for x in json.loads(r.stdout.decode("utf-8-sig"))])
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
             print(f"[kendali] daftar aplikasi gagal dibaca: {type(e).__name__}: {e}")
+
+    def muat_folder(self):
+        self.dipindai = self.jam()
+        self.folder = self.pindai()
 
     def isi(self, daftar):
         hasil = {}
@@ -141,9 +152,15 @@ class Kendali:
 
     def temukan(self, cari, longgar=True):
         """('aplikasi' | 'folder' | 'situs', nama untuk disebut, alamat), atau None."""
-        cari = _rapi(cari)
-        if m := re.fullmatch(r"folder (.+)", cari):
-            return self._folder(m[1])
+        cari = re.sub(r"\bmen[ae]j[ae]r\b", "manager", _rapi(cari))
+        if m := re.fullmatch(r"(?:folder|folter|holder|polder|direktori)(?:nya)? (.+)", cari):
+            return self._folder(m[1], True)
+        if m := re.fullmatch(r"(?:drive|disk|disk lokal|local disk|partisi) ([a-z])", cari):
+            return self._folder(m[1], True)
+        if cari in KOSONG:
+            return None
+        if _rapat(cari) in self.folder and _inti(cari) not in self.aplikasi and cari not in ALIAS and cari not in SITUS:
+            return self._folder(cari)       # "web porto" sebelum kata "web"-nya dibuang
         cari = re.sub(r"^(?:aplikasi|app|program|game|situs|web|website) |(?<=\w{3})nya$", "", cari)
         kunci = _inti(ALIAS.get(cari, cari))
         if not kunci:
@@ -158,16 +175,37 @@ class Kendali:
             cocok = [k for k in self.aplikasi if re.search(rf"(?<!\w){re.escape(kunci)}(?!\w)", k)]
             if cocok:
                 return "aplikasi", *self.aplikasi[min(cocok, key=len)]
-        if longgar and len(kunci) >= 5:
-            for mirip in difflib.get_close_matches(kunci, [*self.aplikasi, *(a for a in ALIAS if len(a) > 4)], 3, .85):
-                if (k := _inti(ALIAS.get(mirip, mirip))) in self.aplikasi:
-                    return "aplikasi", *self.aplikasi[k]
+        if len(kunci) >= (5 if longgar else 7):         # salah dengar: "tas manager", "diskord"
+            bunyi = {_bunyi(a): _inti(ALIAS.get(a, a)) for a in [*(a for a in ALIAS if len(a) > 4), *self.aplikasi]}
+            for mirip in difflib.get_close_matches(_bunyi(kunci), bunyi, 3, .82 if longgar else .85):
+                if bunyi[mirip] in self.aplikasi:
+                    return "aplikasi", *self.aplikasi[bunyi[mirip]]
         return None
 
-    @staticmethod
-    def _folder(nama):
-        nama = re.sub(r"nya$", "", nama)
-        return ("folder", nama.capitalize(), "shell:" + FOLDER[nama]) if nama in FOLDER else None
+    def _folder(self, nama, disebut=False):
+        """Folder umum, atau folder mana pun di tempat yang biasa. Tanpa kata "folder", namanya harus persis."""
+        nama = re.sub(r"(?<=\w{3})nya$|(?<=\w)[ -]?(?:ku|aku|saya|gue)$", "", nama) if disebut else nama
+        if nama in FOLDER:
+            return "folder", nama.capitalize(), "shell:" + FOLDER[nama]
+        if disebut and re.fullmatch(r"[a-z]", nama) and os.path.isdir(f"{nama}:\\"):
+            return "folder", f"Drive {nama.upper()}", f"{nama.upper()}:\\"
+        if disebut and self.jam() - self.dipindai > 60 and _rapat(nama) not in self.folder:
+            self.muat_folder()              # mungkin baru dibuat
+        rapat = _rapat(nama)
+        if len(rapat) < (2 if disebut else 3):
+            return None
+        if rapat not in self.folder:
+            if not disebut:
+                return None
+            kata = set(_inti(nama.replace("-", " ")).split())
+            cocok = [k for k, (n, _) in self.folder.items() if kata <= set(re.findall(r"[^\W_]+", n.lower()))]
+            if not cocok:
+                bunyi = {_bunyi(k): k for k in reversed(self.folder)}
+                cocok = [bunyi[b] for b in difflib.get_close_matches(_bunyi(rapat), bunyi, 1, .8)]
+            if not cocok:
+                return None
+            rapat = min(cocok, key=len)
+        return ("folder", *self.folder[rapat])
 
     def perintah(self, teks):
         """[(tindakan, sasaran)] kalau kalimatnya jelas sebuah perintah, selain itu None dan biar Claude yang menafsirkan."""
@@ -183,31 +221,63 @@ class Kendali:
         if m := MENCARI.fullmatch(t):
             di = "maps" if "maps" in m[2] else "google" if m[2] == "google" else "youtube"
             return [("cari", f"{di} | {m[1]}")]
-        for tindakan, pola in (("buka", BUKA), ("tutup", TUTUP)):
-            if m := pola.fullmatch(t):
-                bagian = [m[1]] if tindakan == "buka" and self.temukan(m[1], False) else [b for b in PISAH.split(m[1]) if b]
-                if tindakan == "buka" and not all(self.temukan(b, False) for b in bagian) or tindakan == "tutup" and not all(self.jendela(b) or (self.temukan(b, False) or " ")[0] == "aplikasi" for b in bagian):
-                    return None
-                return [(tindakan, b) for b in bagian[:4]]
-        return None
+        if (m := BUKA.fullmatch(t)) and self.temukan(m[1], False):
+            return [("buka", m[1])]
+        hasil, tindakan = [], None
+        for bagian in filter(None, PISAH.split(t)):         # "buka task manager terus tutup discord": tiap bagian punya kata kerjanya sendiri
+            bagian = AKHIR.sub("", AWAL.sub("", bagian + " ").strip())
+            if m := BUKA.fullmatch(bagian):
+                tindakan, sasaran = "buka", m[1]
+            elif m := TUTUP.fullmatch(bagian):
+                tindakan, sasaran = "tutup", m[1]
+            elif hasil and (lain := self.perintah(bagian)):
+                hasil += lain
+                continue
+            else:
+                sasaran = bagian
+            if not tindakan or not (self.temukan(sasaran, False) if tindakan == "buka" else self.jendela(sasaran) or (self.temukan(sasaran, False) or " ")[0] == "aplikasi"):
+                return None
+            hasil.append((tindakan, sasaran))
+        return hasil[:4] or None
+
+    def dari_tebakan(self, teks, lain):
+        """Kalimat utamanya tidak terbaca sebagai perintah, tapi terdengar meminta: mungkin tebakan lain pengenal suaranya benar."""
+        if not re.search(r"\b(?:buka|tutup)\w*", teks, re.I) or BUKAN.search(teks) or JANGAN.search(teks):
+            return None
+        return next((p for x in lain if (p := self.perintah(x)) and all(t in ("buka", "tutup") for t, _ in p)), None)
 
     def bekal(self, teks):
         """Untuk Claude: aplikasi yang ada, hanya kalau kalimatnya terdengar seperti permintaan."""
-        if not re.search(r"\b(?:buka|tutup|nyala|jalan|open|close|cari|putar|puter|setel|volume|matiin|matikan|restart)\w*", teks, re.I) or JANGAN.search(teks):
+        if not re.search(r"\b(?:di)?(?:buka|tutup|nyala|jalan|open|close|cari|putar|puter|setel|volume|matiin|matikan|restart)\w*", teks, re.I) or JANGAN.search(teks):
             return ""
-        return ("\n(Kalau ini permintaan untuk laptopnya, jalankan dengan @buka, @tutup, @cari, atau @atur sesudah ucapanmu. Aplikasi yang ada: "
-                + ", ".join(n for n, _ in self.aplikasi.values())[:2600] + ".)")
+        folder = ""
+        if re.search(r"\b(?:folder|folter|holder|polder|direktori|tempat|proyek|projek)", teks, re.I):
+            folder = " Folder yang ada: " + ", ".join(n for n, _ in self.folder.values())[:2600] + "."
+        return ("\n<laptop>Kalau ini permintaan untuk laptopnya, jalankan dengan @buka, @tutup, @cari, atau @atur di baris baru sesudah ucapanmu. Tanpa baris itu tidak ada yang terjadi. "
+                "Kalau namanya terdengar aneh, pilih yang bunyinya paling mirip. Aplikasi yang ada: "
+                + ", ".join(n for n, _ in self.aplikasi.values())[:2600] + "." + folder + "</laptop>")
 
     # --- menjalankan
-    def usul(self, tindakan, isi, ucapan):
-        """Usulan Claude. Ditolak bila ucapan penggunanya sendiri tidak terdengar meminta itu."""
-        if not MEMINTA[tindakan].search(ucapan) or JANGAN.search(ucapan):
+    def usul(self, tindakan, isi, ucapan, tadi=""):
+        """Usulan Claude. Ditolak bila ucapan penggunanya sendiri tidak terdengar meminta itu.
+
+        tadi = ucapan tepat sebelumnya; "Task Manager." sesudah "buka ..." yang salah dengar tetap sebuah permintaan."""
+        if JANGAN.search(ucapan):
+            return None
+        if not MEMINTA[tindakan].search(ucapan) and not (tadi and self._menyambung(ucapan, isi) and MEMINTA[tindakan].search(tadi) and not JANGAN.search(tadi)):
             return None
         if tindakan == "buka" and (m := DOMAIN.fullmatch(_rapi(isi))) and not (_rapi(isi) in SITUS.values() or m[1].lower().removeprefix("www.").split(".")[0] in ucapan.lower()):
             return None             # alamat yang tidak disebut pengguna, mungkin dari judul jendela
         if tindakan == "atur" and _rapi(isi) in DAYA and not re.search(r"\b(?:mati|shut|restart|reboot|mulai ulang|tidur|sleep)\w*", ucapan, re.I):
             return None
         return self.jalankan(tindakan, isi)
+
+    @staticmethod
+    def _menyambung(ucapan, isi):
+        """Kalimat pendek yang meneruskan permintaan sebelumnya: menyebut namanya, mengiyakan, atau mengeluh belum terjadi."""
+        t = AKHIR.sub("", _rapi(ucapan))
+        kata = set(re.findall(r"\w{3,}", t))
+        return len(ucapan.split()) <= 6 and bool(YA.fullmatch(t) or kata & set(re.findall(r"\w{3,}", isi.lower())) or re.search(r"\b(?:ke(?:buka|tutup)|lagi|yang (?:itu|tadi))\b", t))
 
     def jalankan(self, tindakan, isi):
         """(kunci seruan, yang dikerjakan). Kuncinya berakhiran _gagal bila tidak bisa."""
@@ -247,10 +317,28 @@ class Kendali:
         return [(h, n, judul) for h, n, judul in semua if pola.search(_inti(n)) or pola.search(_inti(re.split(r" [-–—|] ", judul)[-1]))]
 
     def _tutup(self, isi):
-        ada = self.jendela(isi)
+        ada, q = self.jendela(isi), self.temukan(isi, False)
+        kunci = _inti(q[1]) if q and q[0] == "aplikasi" else _inti(ada[0][1]) if ada else ""
+        if kunci == "steam" and _proses("steam.exe"):
+            os.startfile("steam://exit")
+            return "tutup", "Steam"
         for h, *_ in ada:
             U.PostMessageW(h, 0x0010, None, None)        # WM_CLOSE, sama seperti menekan tombol X
-        return ("tutup", ada[0][1]) if ada else ("kendali_gagal", isi)
+        for _ in range(15):
+            if not any(_masih(h) for h, *_ in ada):
+                break
+            time.sleep(.1)
+        if sisa := _proses(RESIDEN[kunci]) if kunci in RESIDEN else []:
+            for p in sisa:
+                try:
+                    p.terminate()
+                except psutil.Error:
+                    pass
+            return "tutup", (q or ada[0])[1]
+        if not ada:
+            return "kendali_gagal", isi
+        # Menunggu jawaban "simpan?", atau dilindungi Windows seperti Task Manager.
+        return "belum_tutup" if any(_masih(h) for h, *_ in ada) else "tutup", ada[0][1]
 
     def _atur(self, isi):
         isi = _rapi(isi)
@@ -301,6 +389,52 @@ class Kendali:
             subprocess.run(["shutdown", "/a"], creationflags=0x08000000, check=False)
             return "daya_batal", ""
         return None
+
+
+def _bunyi(nama):
+    """Ejaan yang terdengar sama menjadi sama: Discord dan diskord."""
+    return re.sub(r"(.)\1+", r"\1", _rapat(nama).replace("ph", "f").replace("ch", "k").replace("c", "k").replace("x", "ks"))
+
+
+def _rapat(nama):
+    return re.sub(r"[\W_]+", "", nama.lower())
+
+
+def _masih(h):
+    return bool(U.IsWindow(h) and U.IsWindowVisible(h))
+
+
+def _proses(exe):
+    return [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == exe]
+
+
+def pindai_folder(paling=6000, waktu=3.):
+    """{nama rapat: (nama, alamat)} dari tempat orang biasa menyimpan folder. Yang paling luar didahulukan."""
+    import winreg
+    rumah, akar = os.path.expanduser("~"), []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            akar = [(os.path.expandvars(winreg.QueryValueEx(k, n)[0]), 3) for n in ("Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}", "My Pictures", "My Video", "My Music")]
+    except OSError:
+        pass
+    akar += [(os.path.join(rumah, n), 3) for n in ("Desktop", "Documents", "Downloads")] + [(rumah, 1)] + [(f"{d}:\\", 2) for d in "CDEFG"]
+    hasil, antre, habis, dilihat = {}, collections.deque((a, d) for a, d in akar if os.path.isdir(a)), time.monotonic() + waktu, set()
+    while antre and len(hasil) < paling and time.monotonic() < habis:
+        tempat, dalam = antre.popleft()
+        if tempat.lower() in dilihat:
+            continue
+        dilihat.add(tempat.lower())
+        try:
+            for e in os.scandir(tempat):
+                if e.name[0] in ".$_" or e.name.lower() in LEWATI or not e.is_dir(follow_symlinks=False) or e.stat(follow_symlinks=False).st_file_attributes & 6:
+                    continue                # 6 = tersembunyi atau milik sistem
+                if rapat := _rapat(e.name):
+                    hasil.setdefault(rapat, (e.name, e.path))
+                if dalam > 1:
+                    antre.append((e.path, dalam - 1))
+        except OSError:
+            pass
+    return hasil
 
 
 def _terbuka():

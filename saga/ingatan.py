@@ -10,14 +10,21 @@ import re
 from datetime import datetime, timedelta
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
-BARIS_PERINTAH = re.compile(r"(?m)^[ \t]*@.*(?:\n|$)")
-PERINTAH = re.compile(r"(?m)^[ \t]*@(ingat|lupa|pengingat|fokus|niat|nyanyi|main|panggilan|lelucon|buka|tutup|cari|atur)\b[ \t]*(.*)$", re.I)
+# Claude diminta menulis perintah di baris sendiri, tapi sering menaruhnya di ujung kalimat. Dua-duanya harus terbaca.
+_NAMA = r"(?<![\w.])@(ingat|lupa|pengingat|fokus|niat|nyanyi|main|panggilan|lelucon|buka|tutup|cari|atur)\b"
+BARIS_PERINTAH = re.compile(rf"(?m)^[ \t]*@.*(?:\n|$)|(?i:{_NAMA}).*|(?<![\w.])@\w*\Z")
+PERINTAH = re.compile(rf"(?m){_NAMA}[ \t]*(.*?)[ \t]*(?={_NAMA}|$)", re.I)
 PEKA = re.compile(r"password|kata sandi|\b(?:sandi|pin|otp|token|api key|cvv)\b|\d[\d .-]{7,}\d", re.I)
 MINTA_DIINGATKAN = re.compile(r"\b(?:ingetin|ingatin|ingatkan|remind)\b", re.I)
 
 
 def tanpa_perintah(teks):
     return BARIS_PERINTAH.sub("", teks)
+
+
+def pisah_perintah(teks):
+    """Untuk riwayat: perintahnya kembali ke baris sendiri, supaya Claude tidak meniru bentuk yang salah."""
+    return re.sub(rf"(?:\s+|(?<=\S))(?={_NAMA})", "\n", teks, flags=re.I)
 
 
 def baca_waktu(teks, kini):

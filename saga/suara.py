@@ -60,6 +60,7 @@ SERUAN = {
     "buka_dekat": [("言うと思った。はい、どうぞ。", "Udah kuduga. Nih, silakan.", "senyum")],
     "tutup": [("はい、閉めたわよ。", "Nih, udah kututup.", "netral"), ("片付けといたわよ。感謝しなさい。", "Udah kuberesin. Bilang makasih.", "senyum")],
     "atur": [("はい、これでいい？", "Nih, udah pas?", "netral"), ("はいはい、やっといたわよ。", "Iya, iya, udah kukerjain.", "senyum")],
+    "belum_tutup": [("まだ開いてるわよ。自分で見てみて。", "Masih kebuka, tuh. Coba kamu lihat sendiri.", "khawatir")],
     "kendali_gagal": [("そんなの、見つからないわよ。", "Nggak ketemu, tuh.", "khawatir"), ("え、どこにもないんだけど。", "Eh, nggak ada di mana-mana.", "kaget")],
     "yakin": [("本当にいいの？ちゃんと保存した？", "Yakin? Udah disimpan semua? Bilang iya dulu.", "khawatir")],
     "daya": [("三十秒後よ。やめるなら今のうち。", "30 detik lagi, ya. Kalau batal, bilang sekarang.", "khawatir")],

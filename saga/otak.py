@@ -14,6 +14,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .ingatan import pisah_perintah
+
 AKAR = Path(__file__).resolve().parent.parent
 EKSPRESI = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
 
@@ -61,7 +63,7 @@ Perintah tidak diucapkan dan tidak terlihat olehnya:
 @main suit     (dia mengajak main suit; atau @main bola, kalau dia mengajak main lempar bola)
 @panggilan NAMA | カタカナ     (dia minta dipanggil begitu; @panggilan batal kalau dia tidak mau dipanggil begitu lagi)
 @lelucon isinya singkat     (kejadian konyol yang dia tertawakan, supaya bisa kamu ungkit lagi kapan-kapan)
-@buka NAMA     (dia minta membuka aplikasi, folder, atau situs; satu baris per hal)
+@buka NAMA     (dia minta membuka aplikasi atau situs; satu baris per hal. Untuk folder: @buka folder NAMA)
 @tutup NAMA     (menutup aplikasi, atau: ini)
 @cari youtube | kata kunci     (atau google, maps, gambar; juga untuk memutar lagu atau video tertentu)
 @atur HAL     (volume 40, volume naik, volume turun, bisu, bunyi, putar, berikutnya, sebelumnya, desktop, kecilkan, besarkan, kunci, matikan,
@@ -272,10 +274,10 @@ class Otak:
                 raise
             self.giliran += 1
             ekspresi, ucapan = urai(teks)
-            ringkas = re.sub(r"<layar>.*?</layar>", "", pesan, flags=re.S).strip()
+            ringkas = re.sub(r"<(layar|laptop)>.*?</\1>", "", pesan, flags=re.S).strip()
             kejadian = re.match(r"<kejadian>(.*)", ringkas, re.S)       # arahan untuknya panjang dan tidak perlu diingat
             self.ingatan.append(f"Kejadian: {kejadian[1][:110]}" if kejadian else ringkas)
-            self.ingatan.append("Kamu: " + ucapan)
+            self.ingatan.append("Kamu: " + pisah_perintah(ucapan))
             if self.buku:
                 self.buku.obrolan(self.ingatan[-2], self.ingatan[-1])
             if self.berpikir and time.monotonic() - self.disegarkan > self.SEGAR_LAGI:
