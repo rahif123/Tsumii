@@ -44,6 +44,11 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | "ingetin aku makan jam 7 malam" | Dia mengingatkan, dan mengomel sampai tiga kali kalau diabaikan |
 | "aku mau tidur", "lanjut skripsi dulu" | Dia mengingatnya. Kalau kamu malah main game: "katanya mau tidur?" |
 | Klik kanan, lalu **Menengok kalau dipanggil "Tsumii"** | Mik terus menyala, tapi dia hanya menanggapi kalau namanya kamu sebut. Klik lagi untuk mematikan miknya |
+| "aku tinggal di Bandung" | Dia mencatat kotamu untuk cuaca |
+| "besok hujan ga?", "cuaca di Jakarta gimana?", "perlu masker ga?" | Cuaca per jam dan kualitas udara (Open-Meteo) |
+| "ada gempa ga?", "libur berikutnya kapan?", "jam berapa di Tokyo?" | Gempa terbaru BMKG, libur nasional, dan jam kota lain |
+| "batre berapa?", "laptopku kok lemot?" | Baterai, RAM, prosesor, sisa ruang, dan aplikasi terberat |
+| "ada apa aja hari ini?" | Semua yang penting, termasuk pengingat yang menunggu |
 | "buka chrome", "buka folder tugas", "buka task manager terus tutup discord" | Dia membuka atau menutupnya |
 | "puterin lagu yoasobi di youtube", "cari resep nasi goreng di google" | Dia membukakan hasil pencariannya |
 | "volume 30", "kecilin suaranya", "next lagu", "tampilkan desktop", "kunci laptop" | Dia mengaturnya |
@@ -96,6 +101,8 @@ Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru 
 **Peka terhadap laptopnya.** Baterai menipis, charger dicabut, internet putus, unduhan selesai, dan USB dicolok dibaca dari Windows oleh kode biasa, lalu ditanggapi dengan rekaman suara tanpa memanggil Claude. Dari folder unduhan hanya dilihat ada tidaknya berkas yang selesai; namanya tidak disimpan dan tidak dikirim. Matikan dengan `"peka_laptop": false`.
 
 **Buku harian dari sudut pandangnya.** Tiap malam proses Claude tersendiri menulis beberapa kalimat dari hitungan kegiatan dan potongan obrolan hari itu, yang sebelumnya memang sudah dikirim ke Claude saat mengobrol. Hasilnya di `.diari.json`, paling banyak 90 halaman, dan sesekali diungkitnya. Hitungan begadang dan "berapa hari yang lalu" dihitung kode.
+
+**Asisten yang tidak mengarang angka.** `saga/kabar.py` mengambil datanya di latar tiap 20 menit, jadi jawabannya tidak menunggu internet, lalu menyertakannya hanya kalau pertanyaanmu menyangkut itu. Dia juga mengabari sendiri secukupnya: ringkasan saat laptop pertama dibuka hari itu, hujan yang sebentar lagi turun, udara yang tidak sehat, dan gempa kuat di dekatmu. Ini bukan peringatan dini; untuk keselamatan tetap ikuti BMKG. Lokasimu tidak pernah ditebak: hanya kota yang kamu sebut yang dipakai, dan yang dikirim ke penyedia cuaca hanya nama dan koordinat kotanya. Keadaan laptop dikirim ke Claude hanya saat kamu menanyakannya. Matikan dengan `"kabar": false`. Sumber: [Open-Meteo](https://open-meteo.com), [BMKG](https://data.bmkg.go.id), [Nager.Date](https://date.nager.at), [Photon](https://photon.komoot.io) (data © OpenStreetMap).
 
 **Mengendalikan laptop tanpa memberi Claude kendali.** Perintah yang jelas dikenali `saga/kendali.py` dan langsung dijalankan tanpa Claude. Yang samar ("bukain yang buat ngedit foto") ditafsirkan Claude menjadi baris seperti `@buka Photos`, lalu diperiksa lagi. Yang bisa dijalankan hanya aplikasi di menu Start, folder di tempat biasa (Desktop, Dokumen, Downloads, dan sekitarnya), alamat https, pencarian, volume, tombol media, dan daya. Tidak ada perintah bebas, penghapusan berkas, atau pengetikan. Entri seperti "Uninstall" dan "Restore Database" dikecualikan. Usulan yang tidak cocok dengan ucapanmu sendiri ditolak, jadi judul jendela tidak bisa menyuruhnya. Menutup aplikasi sama seperti menekan tombol X; hanya Discord, Spotify, dan Telegram yang prosesnya ikut diakhiri, karena tombol X cuma menyembunyikannya. Untuk permintaan yang samar, daftar nama aplikasimu ikut dikirim ke Claude, dan nama foldermu juga kalau kamu menyebut folder. Matikan semuanya dengan `"kendali": false`.
 

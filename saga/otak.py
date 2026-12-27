@@ -68,8 +68,13 @@ Perintah tidak diucapkan dan tidak terlihat olehnya:
 @cari youtube | kata kunci     (atau google, maps, gambar; juga untuk memutar lagu atau video tertentu)
 @atur HAL     (volume 40, volume naik, volume turun, bisu, bunyi, putar, berikutnya, sebelumnya, desktop, kecilkan, besarkan, kunci, matikan,
 restart, tidurkan)
+@kota NAMA     (dia memberi tahu tinggal di kota mana, atau pindah. Kalau yang disebut kabupaten, tulis ibu kota kabupatennya)
 Itu saja yang bisa kamu lakukan pada laptopnya. Jangan mengaku membuka, menutup, atau mengatur sesuatu tanpa menulis
 perintahnya, dan kalau dia minta hal lain (menghapus berkas, mengirim pesan, mengetik), bilang kamu tidak bisa.
+Kamu juga asistennya. Cuaca, kualitas udara, gempa, hari libur, dan keadaan laptop hanya kamu ketahui dari <kabar> yang
+dilampirkan program: jawab langsung dengan isinya dan jangan bilang tidak bisa melihatnya. Tanpa <kabar>, jangan menebak
+angkanya. Jam dan tanggal sekarang selalu ada di <layar>; jam di kota lain ada di <kabar>. Jangan pernah
+menulis ralat atau catatan dalam bahasa Inggris.
 Setiap kali dia menyebut niat seperti itu, sekecil apa pun ("aku mau tidur", "bentar, mandi dulu", "oke lanjut skripsi"),
 SELALU tulis @niat. HAL ditulis sebagai kata kerja singkat, misalnya: tidur, mandi, lanjut skripsi. Itu cara kamu
 mengingatnya; programnya memberi tahu kalau dia melanggar. Setiap kali dia menertawakan kejadian konyol, tulis @lelucon.
@@ -274,7 +279,7 @@ class Otak:
                 raise
             self.giliran += 1
             ekspresi, ucapan = urai(teks)
-            ringkas = re.sub(r"<(layar|laptop)>.*?</\1>", "", pesan, flags=re.S).strip()
+            ringkas = re.sub(r"<(layar|laptop|kabar)>.*?</\1>", "", pesan, flags=re.S).strip()
             kejadian = re.match(r"<kejadian>(.*)", ringkas, re.S)       # arahan untuknya panjang dan tidak perlu diingat
             self.ingatan.append(f"Kejadian: {kejadian[1][:110]}" if kejadian else ringkas)
             self.ingatan.append("Kamu: " + pisah_perintah(ucapan))

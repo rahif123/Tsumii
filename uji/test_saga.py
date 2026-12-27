@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -17,7 +17,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import awal, bola, chibi, diari, harian, kendali, lagu, laptop, pantau, permainan, pojok, server, telinga
+from saga import awal, bola, chibi, diari, harian, kabar, kendali, lagu, laptop, pantau, permainan, pojok, server, telinga
 from saga.harian import MINTA, Harian, sebut_lama
 from saga.jendela import sisi_tampak, tepi_tampak
 from saga.sentuh import Sentuhan
@@ -30,6 +30,7 @@ from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
 
+os.environ["SAGA_KABAR"] = str(Path(tempfile.gettempdir()) / f"tsumii-kabar-uji-{os.getpid()}.json")
 os.environ["SAGA_AKRAB"] = str(Path(tempfile.gettempdir()) / f"tsumii-akrab-uji-{os.getpid()}.json")       # jangan menyentuh milik pengguna
 CONTOH = server.AKAR / "setelan.contoh.json"
 
@@ -408,6 +409,10 @@ class IngatanUji(unittest.TestCase):
         teks = "[malu] はいはい。 || Iya, iya.\n@pengingat 22:00 | tidur\n@ingat Suka kopi"
         self.assertEqual(baris_jadi(tanpa_perintah(teks), True)[0], [("malu", "はいはい。", "Iya, iya.")])
         self.assertEqual(usulan(teks), [("pengingat", "22:00 | tidur"), ("ingat", "Suka kopi")])
+
+    def test_ralat_bahasa_inggris_dibuang(self):
+        teks = "[senyum] うん。|| Iya, hujan.\n\nWait, correct the Japanese:\n[senyum] 雨よ。|| Hujan."
+        self.assertEqual([k for *_, k in baris_jadi(tanpa_perintah(teks), True)[0]], ["Iya, hujan."])
 
     def test_perintah_di_ujung_kalimat(self):
         teks = "[malu] べ、別に。|| B-bukannya mau bantuin, ya. @buka Task Manager @pengingat 16:25 | siap-siap basket\n[senyum] うん。|| Iya."
@@ -1708,6 +1713,138 @@ class AcakTetap:
 
 
 @unittest.skipUnless(shutil.which("node"), "perlu Node.js")
+class KabarUji(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.kini, self.putus, self.minta = datetime(2026, 12, 28, 13, 30), False, []
+        self.gempa = {"DateTime": "2026-12-28T06:20:00+00:00", "Coordinates": "0.30,101.40", "Magnitude": "5.1", "Kedalaman": "10 km", "Wilayah": "Darat", "Potensi": "Dirasakan", "Dirasakan": "IV Kota A"}
+        self.basah, self.aqi = {}, 40
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.berkas = Path(folder.name) / "k.json"
+        self.k = self.baru()
+
+    def baru(self, **lain):
+        k = kabar.Kabar(self.berkas, ambil=self.ambil, jam=lambda: self.kini, **lain)
+        k.mulai -= timedelta(minutes=5)
+        return k
+
+    async def ambil(self, url, **isi):
+        self.minta.append((url, isi))
+        if self.putus:
+            raise OSError("putus")
+        if "photon" in url:
+            return {"features": [{"properties": {"osm_key": "place", "name": "Gunungkidul", "state": "Jawa Tengah"}, "geometry": {"coordinates": [110.6, -7.97]}}] if "Gunung" in isi["q"] else []}
+        if isi.get("current") == "weather_code":
+            return {"utc_offset_seconds": 32400}
+        if "geocoding" in url:
+            semua = [("Kota Contoh", "Jawa Tengah", "ID", 900000, .51, 101.447), ("Contoh", "Jawa", "ID", None, -7., 110.), ("Tokyo", "Tokyo", "JP", 9000000, 35.6, 139.7)]
+            return {"results": [dict(zip(("name", "admin1", "country_code", "population", "latitude", "longitude"), x), country="Jepang") for x in semua if isi["name"].lower() in x[0].lower()]}
+        if "air-quality" in url:
+            return {"current": {"us_aqi": self.aqi, "pm2_5": 9.6}}
+        if "autogempa" in url:
+            return {"Infogempa": {"gempa": self.gempa}}
+        if "Holidays" in url:
+            return [{"date": "2027-01-01", "localName": "Tahun Baru"}] if "2027" in url else [{"date": "2026-12-25", "localName": "Natal"}]
+        jam = [f"2026-12-{28 + i // 24}T{i % 24:02}:00" for i in range(48)]
+        return {"current": {"time": "2026-12-28T13:30", "temperature_2m": 30.6, "apparent_temperature": 35.2, "relative_humidity_2m": 70, "weather_code": 2, "precipitation": 0},
+                "hourly": {"time": jam, "precipitation_probability": [self.basah.get(i, 5) for i in range(48)], "precipitation": [1. if i in self.basah else 0. for i in range(48)]},
+                "daily": {"weather_code": [2, 61], "temperature_2m_max": [32.4, 31.], "temperature_2m_min": [24., 23.5], "sunrise": ["2026-12-28T06:12"] * 2, "sunset": ["2026-12-28T18:18"] * 2}}
+
+    async def test_kota_dan_cuaca(self):
+        self.assertIn("kotanya belum diketahui", await self.k.untuk_otak("cuaca hari ini gimana"))
+        self.assertIn("nggak ketemu", await self.k.pasang("Kabupaten Entah"))
+        self.assertEqual(await self.k.pasang("contoh"), "Contoh, Jawa Tengah tercatat. Sekarang berawan sebagian, 31 derajat")
+        self.assertEqual({"lat": .51, "lon": 101.45}, {x: self.baru().d["kota"][x] for x in ("lat", "lon")})       # tersimpan, dan dibulatkan
+        self.basah = {15: 80, 16: 60, 38: 90}
+        self.k.kini = {}
+        isi = await self.k.untuk_otak("besok hujan ga?")
+        self.assertIn("31 derajat (terasa 35)", isi)
+        self.assertIn("Sisa hari ini: 24 sampai 32 derajat, hujan jam 15 sampai 17 (peluang sampai 80%)", isi)
+        self.assertIn("Besok: hujan ringan, 24 sampai 31 derajat, hujan jam 14 sampai 15 (peluang sampai 90%)", isi)
+        n = len(self.minta)
+        await self.k.untuk_otak("cuaca gimana")
+        self.assertEqual(len(self.minta), n)                                    # dari simpanan, tanpa menunggu internet
+        self.assertIn("Cuaca Tokyo", await self.k.untuk_otak("cuaca besok di Tokyo gimana?"))
+        self.assertEqual(self.k.d["kota"]["nama"], "Contoh")
+        self.assertIn("Cuaca Contoh", await self.k.untuk_otak("di luar hujan ga"))
+
+    async def test_kabupaten_dan_jam_kota_lain(self):
+        self.assertIn("Gunungkidul, Jawa Tengah tercatat", await self.k.pasang("Kabupaten Gunungkidul"))
+        isi = await self.k.untuk_otak("sekarang jam berapa di tokyo")
+        self.assertRegex(isi, "Di Tokyo, Jepang sekarang .* jam ")
+        self.assertIn(f"jam {datetime.now(timezone(timedelta(hours=9))):%H}.", isi)
+        self.assertEqual(await self.k.untuk_otak("jam berapa di sini"), "")
+
+    async def test_internet_putus_tidak_mengarang(self):
+        await self.k.pasang("contoh")
+        self.putus, self.kini = True, self.kini + timedelta(hours=4)
+        self.assertIn("tidak bisa diambil", await self.k.untuk_otak("cuaca gimana"))
+        self.assertIn("tidak bisa diambil", await self.k.untuk_otak("cuaca di Tokyo"))
+        self.assertIn("tidak bisa diambil", await self.k.untuk_otak("ada gempa ga"))
+        self.assertIn("belum tercatat", await self.k.pasang("tokyo"))
+        self.assertEqual(self.k.d["kota"]["nama"], "Contoh")
+
+    async def test_obrolan_biasa_tidak_membawa_data(self):
+        await self.k.pasang("contoh")
+        for teks in ("capek banget", "buka chrome", "main game yuk", "memori masa kecil", "dingin banget kamu ya", "aku di rumah", "ramai banget", "tanggung jawab", "udah makan belum"):
+            self.assertEqual(await self.k.untuk_otak(teks), "", teks)
+
+    async def test_tanggal_dan_ringkasan(self):
+        await self.k.segarkan()
+        isi = await self.k.untuk_otak("libur kapan lagi", [{"teks": "laporan", "kapan": "2027-01-15T08:00:00"}, {"teks": "lewat", "kapan": "2026-12-01T08:00"}])
+        self.assertIn("Tahun Baru Jumat 1 Januari 2027 (4 hari lagi)", isi)
+        self.assertIn("laporan 18 hari lagi jam 08.00", isi)
+        self.assertNotRegex(isi, "lewat|Natal")
+        self.assertIn("Laptop: ", await self.k.untuk_otak("ada apa aja hari ini"))
+
+    async def test_mengabari_sendiri_secukupnya(self):
+        await self.k.segarkan()
+        self.assertEqual(self.k.penting()[0], "kota")
+        self.k.sudah("kota")
+        self.assertIsNone(self.k.penting())
+        await self.k.pasang("contoh")
+        self.assertRegex(self.k.penting()[1], "Gempa .*magnitudo 5,1.*2[0-9] km dari Contoh")
+        self.k.sudah(self.k.penting()[0])
+        self.assertEqual(self.k.penting()[0], "pagi 2026-12-28")
+        self.k.sudah("pagi 2026-12-28")
+        self.assertIsNone(self.k.penting())
+        self.basah, self.aqi = {14: 80}, 180
+        await self.k._cuaca()
+        for kunci in ("hujan", "udara"):
+            self.assertEqual(self.k.penting()[0], kunci)
+            self.k.sudah(kunci)
+        self.assertIsNone(self.k.penting())
+        self.assertIsNone(self.baru().penting())                                # tidak diulang sesudah dinyalakan ulang
+
+    async def test_gempa_jauh_tidak_menakuti(self):
+        await self.k.pasang("contoh")
+        self.gempa["Coordinates"] = "-3.12,127.17"
+        await self.k.segarkan()
+        self.assertNotIn("gempa", self.k.penting()[0])
+
+    async def test_lewat_server(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(server, "AKAR", Path(folder)):
+            s = server.Tsumii(json.loads(CONTOH.read_text("utf-8")))
+        s.buku.simpan, s.kendali, s.kabar, tampil, terkirim = lambda: None, None, self.k, [], []
+
+        async def siarkan(d):
+            tampil.append(d)
+
+        async def pikir(isi, mengalir, **_):
+            terkirim.append(isi)
+            mengalir("[malu] はい。 || Oke, kucatat. @kota contoh")
+
+        async def ucapkan(*_):
+            return None
+        s.siarkan, s.otak.pikir, s.suara.ucapkan = siarkan, pikir, ucapkan
+        await s.tanggapi("aku tinggal di contoh", "Dia berkata: aku tinggal di contoh")
+        await s.tugas
+        self.assertIn("Contoh, Jawa Tengah tercatat", [d["kalimat"] for d in tampil if d["jenis"] in ("ucap", "lanjut")][-1])
+        await s.tanggapi("cuaca gimana", "Dia berkata: cuaca gimana")
+        await s.tugas
+        self.assertIn("<kabar>", terkirim[1])
+
+
 class KendaliUji(unittest.IsolatedAsyncioTestCase):
     APLIKASI = [("Google Chrome", "Chrome"), ("Visual Studio Code", "VSC"), ("VALORANT", "Val"), ("Discord", "D"), ("Paint", "P"), ("Command Prompt", "C"), ("VLC media player", "V"),
                 ("Calculator", "K"), ("Task Manager", "T"), ("Uninstall HoYoPlay", "U"), ("Restore Database", "R"), ("VLC media player - reset preferences and cache files", "X"), ("Registry Editor", "E"),

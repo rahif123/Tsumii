@@ -754,6 +754,7 @@ class Pojok:
         m.add_command(label="Lihat layarku", command=lambda: self.s.kirim(jenis="tanya", teks="Coba lihat layarku. Menurutmu gimana?"))
         m.add_command(label=f"Hentikan fokus (sisa {self.fokus} menit)" if self.fokus else "Temani fokus 25 menit",
                       command=lambda: self.s.kirim(jenis="fokus", menit=0 if self.fokus else 25))
+        m.add_command(label="Cuaca dan info hari ini", command=lambda: self.s.kirim(jenis="kabar"))
         m.add_command(label="Rangkuman hari ini", command=lambda: self.s.kirim(jenis="rangkuman"))
         b = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
         b.add_command(label="Suit", command=lambda: self.s.kirim(jenis="main", apa="suit"))

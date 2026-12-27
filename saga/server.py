@@ -19,6 +19,7 @@ from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .niat import Niat
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
+from .kabar import Kabar
 from .kendali import Kendali
 from .laptop import Laptop
 from .suara import SERUAN, Suara, baca_env, kalimat_jadi
@@ -65,6 +66,8 @@ class Tsumii:
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
         self.pengamat.kenangan, self.pengamat.lelucon = self.diari.kenangan, self.akrab.lelucon
         self.laptop = Laptop() if setelan["peka_laptop"] else None
+        self.kabar = Kabar(AKAR / os.environ.get("SAGA_KABAR", ".kabar.json"), setelan["kota"]) if setelan["kabar"] else None
+        self.menyegarkan, self.mau_kota = None, ""
         self.kendali = Kendali() if setelan["kendali"] else None
         self.ucapan_lalu, self.saat_ucapan = "", -1e9
         self.ucapan, self.usul = "", []     # kata-kata pengguna sendiri, dan usulan Claude untuk laptopnya
@@ -425,6 +428,8 @@ class Tsumii:
                 self.niat.pasang(isi)
             elif perintah in ("buka", "tutup", "cari", "atur"):
                 self.usul.append((perintah, isi))
+            elif perintah == "kota":
+                self.mau_kota = isi
             elif perintah == "panggilan":
                 self.akrab.panggil(isi, pesan)
             elif perintah == "lelucon":
@@ -466,7 +471,9 @@ class Tsumii:
         if bergumam and harian.MINTA.search(pesan):
             pesan += f"\n(Catatan program: {self.harian.untuk_otak()} Pakai angkanya persis.{self.s['bahasa_suara'] == 'ja' and SEBUT_JEPANG or ''})"
         self.mau_nyanyi = self.mau_main = None
-        self.usul = []
+        self.usul, self.mau_kota = [], ""
+        if bergumam and self.kabar:
+            pesan += await self.kabar.untuk_otak(self.ucapan, self.buku.d["pengingat"])
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), f"{datetime.now():%H:%M, tanggal %Y-%m-%d} ({HARI[datetime.now().weekday()]})")
         self.nomor += 1
@@ -542,7 +549,8 @@ class Tsumii:
                 olah(mentah[-1], selesai=True)
                 # Potret layar bisa memuat tulisan siapa pun, jadi jawabannya tidak boleh mengubah ingatan.
                 kabar = self.turuti(mentah[-1], pesan) if bergumam and not gambar else ""
-                kabar = ". ".join(filter(None, (kabar, await self.turuti_kendali())))
+                kota = await self.kabar.pasang(self.mau_kota) if self.kabar and self.mau_kota else ""
+                kabar = ". ".join(filter(None, (kabar, await self.turuti_kendali(), kota)))
                 if kabar:
                     antre.put_nowait((urai(mentah[-1])[0], kabar, kabar, asyncio.sleep(0)))
                     await self.siarkan(self.status())
@@ -604,6 +612,10 @@ class Tsumii:
                 a := self.niat.amati(self.aktivitas.kategori, pantau.lama_diam())):
             self.mulai_bicara(f"<kejadian>{a}</kejadian>", sesudah=self.niat.ditagih)
             return
+        if self.kabar and not f and not self.didengar and pantau.lama_diam() < 60 and not (self.aktivitas and self.aktivitas.kategori == "main game") and (
+                x := self.kabar.penting(self.buku.d["pengingat"])):
+            self.mulai_bicara(f"<kejadian>{x[1]}</kejadian>", sesudah=lambda: self.kabar.sudah(x[0]))
+            return
         if not f and self.harian.waktunya(self.s["jam_rangkuman"]) and pantau.lama_diam() < 60 and not (
                 self.aktivitas and self.aktivitas.kategori == "main game"):
             self.rangkum()
@@ -626,6 +638,8 @@ class Tsumii:
             n += 1
             if self.suit and time.monotonic() > self.suit_habis:
                 await self.buka_suit(False)
+            if self.kabar and n % 30 == 5 and (not self.menyegarkan or self.menyegarkan.done()):
+                self.menyegarkan = asyncio.create_task(self.kabar.segarkan())
             if self.laptop and self.klien and n % 3 == 0:
                 try:
                     await self.periksa_laptop()
@@ -729,6 +743,8 @@ async def ws_masuk(req):
                 await saga.tersentuh(d.get("apa"), d.get("suasana"))
             elif jenis == "rangkuman":
                 saga.rangkum(diminta=True)
+            elif jenis == "kabar" and saga.kabar:
+                await saga.tanggapi("Kabar penting hari ini apa aja?", "Dia berkata: Kabar penting hari ini apa aja? Cuacanya gimana?")
             elif jenis == "nyanyi":
                 saga.mulai_nyanyi(diminta=True)
             elif jenis == "potong":

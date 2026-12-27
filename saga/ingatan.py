@@ -11,15 +11,19 @@ from datetime import datetime, timedelta
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 # Claude diminta menulis perintah di baris sendiri, tapi sering menaruhnya di ujung kalimat. Dua-duanya harus terbaca.
-_NAMA = r"(?<![\w.])@(ingat|lupa|pengingat|fokus|niat|nyanyi|main|panggilan|lelucon|buka|tutup|cari|atur)\b"
+_NAMA = r"(?<![\w.])@(ingat|lupa|pengingat|fokus|niat|nyanyi|main|panggilan|lelucon|buka|tutup|cari|atur|kota)\b"
 BARIS_PERINTAH = re.compile(rf"(?m)^[ \t]*@.*(?:\n|$)|(?i:{_NAMA}).*|(?<![\w.])@\w*\Z")
 PERINTAH = re.compile(rf"(?m){_NAMA}[ \t]*(.*?)[ \t]*(?={_NAMA}|$)", re.I)
 PEKA = re.compile(r"password|kata sandi|\b(?:sandi|pin|otp|token|api key|cvv)\b|\d[\d .-]{7,}\d", re.I)
 MINTA_DIINGATKAN = re.compile(r"\b(?:ingetin|ingatin|ingatkan|remind)\b", re.I)
 
 
+# Sesekali Claude meralat jawabannya sendiri dalam bahasa Inggris. Yang pertama sudah terucap, jadi ralatnya dibuang.
+RALAT = re.compile(r"\n\s*(?:wait\b|actually,|correction\b|let me (?:re|fix|correct)|i need to (?:re|fix|correct)).*", re.I | re.S)
+
+
 def tanpa_perintah(teks):
-    return BARIS_PERINTAH.sub("", teks)
+    return BARIS_PERINTAH.sub("", RALAT.sub("\n", teks))
 
 
 def pisah_perintah(teks):
