@@ -544,6 +544,28 @@ class Telinga(unittest.TestCase):
         self.assertEqual(len(teks), 1)
         self.assertGreater(int(teks[0].split()[0]), 74)         # yang dipakai terjemahan utuh, bukan yang dini
 
+    def _sampai_teks(self, teks):
+        """Berapa potongan hening sebelum kalimatnya dikirim."""
+        kabar = []
+        p = telinga.Pendengar(lambda _: [teks], lambda **d: kabar.append(d))
+        for keras, jumlah in ((.0003, 60), (.02, 30)):
+            for _ in range(jumlah):
+                p.dengar(b"", keras)
+        for n in range(1, 60):
+            p.dengar(b"", .0003)
+            if p.dini:
+                p.dini[1].exception()                           # tunggu terjemahannya
+            if not p.pemenggal.bicara:
+                p.kerja.shutdown()
+                self.assertEqual([k.get("teks") for k in kabar], [None, teks, None])
+                return n
+
+    def test_kalimat_tuntas_tidak_menunggu_lama(self):
+        for teks in ("Besok hujan nggak ya?", "Buka Chrome dong.", "Itu apa?"):
+            self.assertEqual(self._sampai_teks(teks), telinga.CEPAT, teks)
+        for teks in ("Aku mau", "Tadi aku ke pasar terus", "Tsumii.", "Aku lagi bingung..."):
+            self.assertEqual(self._sampai_teks(teks), telinga.HENING, teks)
+
     def test_derau_tetap_lama_lama_diabaikan(self):
         kabar = self.dengar([(.01, 3000), (.01, 300)])
         self.assertLessEqual(sum("teks" in k for k in kabar), 1)
@@ -1713,6 +1735,113 @@ class AcakTetap:
 
 
 @unittest.skipUnless(shutil.which("node"), "perlu Node.js")
+class PembukaUji(unittest.IsolatedAsyncioTestCase):
+    def test_kalimat_pertama_dikenali(self):
+        from saga.otak import pembuka
+        self.assertEqual(pembuka("[kesal] また動画？知って"), ("kesal", "また動画？"))
+        self.assertEqual(pembuka("[kaget] えっ、明日"), ("kaget", "えっ、"))
+        self.assertEqual(pembuka("[malu] べ、別に、待って"), ("malu", "べ、別に、"))
+        self.assertIsNone(pembuka("[kesal] もう、ば"))                             # bisa jadi もう、ばか。 yang rekamannya utuh
+        self.assertEqual(pembuka("[kesal] もう、ばか。心"), ("kesal", "もう、ばか。"))
+        self.assertEqual(pembuka("[kesal] もう、遅"), ("kesal", "もう、"))
+        self.assertEqual(pembuka("[kesal] はあ？ VS"), ("kesal", "はあ？"))
+        self.assertIsNone(pembuka("[kesal] はあ？ |"))
+        for teks in ("[kaget] えっ、", "[kesal] また動画？", "[kesal] また動", "[malu] べ、別に心配して", "[senyum] え！う" , "[senyum] OK。わかった"):
+            self.assertIsNone(pembuka(teks), teks)
+
+    async def jalankan(self, *aliran):
+        s = server.Tsumii(json.loads(CONTOH.read_text("utf-8")))
+        s.buku.simpan, s.kendali, s.kabar, tampil, suara = lambda: None, None, None, [], []
+
+        async def siarkan(d):
+            tampil.append(d)
+
+        async def pikir(isi, mengalir, **_):
+            teks = ""
+            for potong in aliran:
+                teks += potong
+                mengalir(teks)
+                await asyncio.sleep(0)
+
+        async def ucapkan(teks, _):
+            suara.append(teks)
+            return teks.encode()
+        s.siarkan, s.otak.pikir, s.suara.ucapkan = siarkan, pikir, ucapkan
+        await s.bicara("halo")
+        return suara, [(d["asli"], d["kalimat"]) for d in tampil if d["jenis"] in ("ucap", "lanjut")]
+
+    async def test_disuarakan_sebelum_barisnya_selesai(self):
+        suara, ucap = await self.jalankan("[kesal] また動画", "？知って", "たわよ。 |", "| Video lagi? Udah", " kuduga.\n[malu] べ、別に。", "うん。 || B-bukan.")
+        self.assertEqual(suara, ["また動画？", "知ってたわよ。", "べ、別に。うん。"])        # hanya baris pertama yang dipecah
+        self.assertEqual(ucap, [("また動画？", "Video lagi? Udah kuduga."), ("知ってたわよ。", "Video lagi? Udah kuduga."), ("べ、別に。うん。", "B-bukan.")])
+
+    async def test_pembuka_direkam_dan_diputar_seketika(self):
+        from saga import suara
+        from saga.akrab import CONTOH as TAHAPAN, TERJEMAH
+        from saga.otak import PEMBUKA, SOPAN, pembuka
+        for isi in (*PEMBUKA.values(), SOPAN):
+            for u in isi.split():
+                self.assertEqual(pembuka(f"[netral] {u}ねえ"), ("netral", u))           # semuanya bisa dipisah dari lanjutannya
+        direkam = {x for isi in (*PEMBUKA.values(), SOPAN) for x in isi.split()}
+        for baris in "\n".join(TAHAPAN).splitlines():
+            self.assertIn(pembuka(baris)[1], direkam, baris)                    # contohnya mengarahkan Claude ke rekaman
+        self.assertNotIn("別に", TAHAPAN[3])
+        for baris in "\n".join((*TAHAPAN, *TERJEMAH)).splitlines():
+            self.assertNotRegex(baris.split("]")[1].split("||")[0], "[A-Za-z]")    # Jepangnya tidak kecampuran kata Indonesia
+        s, dibuat = suara.Suara({"suara_aivis": "x"}), []
+        s.kunci, s.aivis.gaya = "", 1
+
+        async def ucapkan(teks, ekspresi):
+            dibuat.append(teks)
+            return teks.encode()
+        s.aivis.ucapkan = ucapkan
+        s.pendek = {"はあ？": b"rekaman"}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        ganti = mock.patch.multiple(suara, CELETUKAN=Path(folder.name) / "c.json"), mock.patch.object(s, "_berkas", lambda _, u, e: Path(folder.name) / "a.mp3")
+        for g in ganti:
+            g.start()
+            self.addCleanup(g.stop)
+        self.assertEqual(await s.ucapkan("はあ?", "kesal"), b"rekaman")
+        for _ in range(2):
+            await s.ucapkan("今日は寒いわね。")
+            await s.ucapkan("今日はとても寒いから、ちゃんと着なさいよ。")
+        self.assertEqual(json.loads((Path(folder.name) / "c.json").read_text("utf-8")), [["今日は寒いわね。", "netral"]])
+        self.assertEqual(len(dibuat), 3)                                        # yang pendek diingat, yang panjang tidak
+
+    async def test_satu_kalimat_tidak_berubah(self):
+        suara, ucap = await self.jalankan("[kesal] また動画？ || Video lagi?")
+        self.assertEqual((suara, ucap), (["また動画？"], [("また動画？", "Video lagi?")]))
+
+
+class PemanasanUji(unittest.IsolatedAsyncioTestCase):
+    async def test_kartu_grafis_dibangunkan_secukupnya(self):
+        from saga import mesin
+        a, dibuat, kini, lama = mesin.Aivis("x"), [], [100.], [.1]
+        a.gaya = 1
+
+        async def buat(teks, *_):
+            dibuat.append(teks)
+            kini[0] += lama[0]
+        a._buat = buat
+        with mock.patch.object(mesin.time, "monotonic", lambda: kini[0]):
+            await a.hangatkan()
+            await a.hangatkan()
+            self.assertEqual(len(dibuat), 1)                    # masih panas
+            kini[0] += 5
+            async with a.giliran:
+                await a.hangatkan()
+            self.assertEqual(len(dibuat), 1)                    # sedang bersuara
+            lama[0] = 2.
+            await a.hangatkan()
+            kini[0] += 30
+            await a.hangatkan()
+            self.assertEqual(len(dibuat), 2)                    # dipakai game: jangan ikut antre
+            kini[0] += 40
+            await a.hangatkan()
+            self.assertEqual(len(dibuat), 3)
+
+
 class KabarUji(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.kini, self.putus, self.minta = datetime(2026, 12, 28, 13, 30), False, []

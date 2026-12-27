@@ -5,6 +5,7 @@ lalu suara stok Microsoft Edge bila keduanya tidak bisa.
 """
 import asyncio
 import hashlib
+import json
 import os
 import re
 import time
@@ -14,7 +15,7 @@ import aiohttp
 import edge_tts
 
 from .mesin import Aivis
-from .otak import AKAR, JEPANG
+from .otak import AKAR, JEPANG, PEMBUKA, SERU, SOPAN
 
 ALAMAT = "https://api.elevenlabs.io"
 MENIPIS = 400           # sisa kredit saat mesin cadangan mulai disiapkan
@@ -24,6 +25,8 @@ TUNGGU = 50             # detik; mesinnya butuh sekitar 30 detik untuk menyala. 
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
 ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "tertawa": "[laughs]", "kaget": "[surprised]",
           "khawatir": "[gently]", "ngantuk": "[sleepily]"}
+
+CELETUKAN = AKAR / ".cache-suara" / "celetukan.json"
 
 # Gumaman pendek selagi berpikir. Direkam sekali, lalu diputar dari laptop tanpa menunggu jaringan.
 GUMAM = [("んー……。", "Hmm..."), ("えっとね……。", "Gini, ya..."), ("そうねえ……。", "Gimana, ya..."),
@@ -117,6 +120,10 @@ def kalimat_jadi(teks, selesai=False, minimal=22, awal=True):
     return hasil, sisa
 
 
+def _polos(teks):
+    return re.sub(r"\s+", "", teks).replace("!", "！").replace("?", "？")
+
+
 class Suara:
     def __init__(self, setelan, alamat=ALAMAT):
         self.s, self.alamat = setelan, alamat
@@ -127,12 +134,13 @@ class Suara:
         self.jatah = asyncio.Semaphore(2)   # paket gratis: paling banyak 2 suara sekaligus
         self.libur_sampai = 0   # jatah habis atau kunci ditolak: jangan mencoba dulu
         self.habis = False      # jatahnya habis, dan belum terbukti terisi lagi
-        self.pemeriksa = None
+        self.pemeriksa = self.pembangun = None
         self.diperiksa = asyncio.Event()        # sumber suaranya sudah ditentukan
         self.sisa = None        # kredit ElevenLabs, None bila tidak diketahui
         self.aivis = Aivis(setelan.get("suara_aivis", ""), setelan.get("aivis_exe", ""))
         self.cadangan = None    # tugas penyalaan mesin cadangan
         self.gumam = {}         # sumber suara: [(ucapan, subtitle, audio)]
+        self.pendek = {}        # kalimat pendek -> audio Kanon: pembuka yang direkam, ditambah yang sempat terucap
         self.seruan = {}        # sumber suara: {kejadian: [(ucapan, subtitle, ekspresi, audio)]}
 
     @property
@@ -194,7 +202,9 @@ class Suara:
         return self.sesi
 
     def siapkan(self):
-        """Buka sambungan selagi Claude masih berpikir, supaya kalimat pertama tidak menunggu TLS."""
+        """Buka sambungan selagi Claude masih berpikir, supaya kalimat pertama tidak menunggu TLS atau kartu grafis."""
+        if not self.utama and (self.pembangun is None or self.pembangun.done()):
+            self.pembangun = asyncio.create_task(self.aivis.hangatkan())
         if self.utama and (self.pemanas is None or self.pemanas.done()):
             self.pemanas = asyncio.create_task(self._hangatkan())
         elif self.habis and time.monotonic() >= self.libur_sampai and (self.pemeriksa is None or self.pemeriksa.done()):
@@ -208,7 +218,7 @@ class Suara:
             pass                # hanya pemanasan; galat sungguhan muncul saat bicara
 
     async def tutup(self):
-        for tugas in (self.pemanas, self.pemeriksa):
+        for tugas in (self.pemanas, self.pemeriksa, self.pembangun):
             if tugas:
                 tugas.cancel()
         if self.cadangan:
@@ -219,19 +229,31 @@ class Suara:
 
     async def rekam_semua(self, sumber, hanya_cache=False):
         self.gumam[sumber] = await self.rekam_gumam(sumber=sumber, hanya_cache=hanya_cache)
+        if sumber == "aivis":
+            for ekspresi, isi in (*PEMBUKA.items(), ("netral", SOPAN), *((e, u) for u, e in SERU.items())):
+                self.pendek |= {_polos(u): mp3 for u, _, mp3 in await self.rekam_gumam(sumber=sumber, daftar=[(u, "", ekspresi) for u in isi.split()], hanya_cache=hanya_cache)}
+            try:
+                for u, ekspresi in json.loads(CELETUKAN.read_text("utf-8")) if CELETUKAN.exists() else ():
+                    if (b := self._berkas(sumber, u, ekspresi)).exists():
+                        self.pendek.setdefault(_polos(u), b.read_bytes())
+            except (OSError, ValueError, TypeError):
+                pass
         for apa, daftar in SERUAN.items():
             jadi = await self.rekam_gumam(sumber=sumber, daftar=daftar, hanya_cache=hanya_cache)
             raut = {u: e for u, _, e in daftar}
             self.seruan.setdefault(sumber, {})[apa] = [(u, t, raut[u], mp3) for u, t, mp3 in jadi]
+
+    def _berkas(self, sumber, ucapan, ekspresi, folder=AKAR / ".cache-suara"):
+        sidik = f"aivis|{self.aivis.nama}|{ucapan}" if sumber == "aivis" else f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
+        sidik += "" if ekspresi == "netral" else f"|{ekspresi}"
+        return folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
 
     async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs", daftar=GUMAM, hanya_cache=False):
         """[(ucapan, subtitle, audio)] dari cache; yang belum ada dibuat sekali saja."""
         hasil = []
         for ucapan, subtitle, *ekspresi in daftar:
             ekspresi = ekspresi[0] if ekspresi else "netral"
-            sidik = f"aivis|{self.aivis.nama}|{ucapan}" if sumber == "aivis" else f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
-            sidik += "" if ekspresi == "netral" else f"|{ekspresi}"
-            berkas = folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
+            berkas = self._berkas(sumber, ucapan, ekspresi, folder)
             try:
                 if not berkas.exists():
                     if hanya_cache:
@@ -260,13 +282,19 @@ class Suara:
             except Exception as e:
                 print(f"[suara] ElevenLabs gagal, pindah ke cadangan: {type(e).__name__}: {e}")
                 self.siapkan_cadangan()
+        elif mp3 := self.pendek.get(_polos(teks)):
+            return mp3
         else:
             self.siapkan_cadangan()
         for coba in (1, 2) if JEPANG.search(teks) else ():
             if not await self._tunggu_cadangan():
                 break
             try:
-                return await self.aivis.ucapkan(teks, ekspresi)
+                mp3 = await self.aivis.ucapkan(teks, ekspresi)
+                if len(teks) <= 12 and len(self.pendek) < 400:
+                    self.pendek[_polos(teks)] = mp3
+                    self._simpan_pendek(teks, ekspresi)
+                return mp3
             except aiohttp.ClientConnectionError as e:      # mesinnya mati di luar kendali kita: nyalakan lagi, lalu ulangi
                 print(f"[suara] AivisSpeech mati ({type(e).__name__}), dinyalakan lagi")
                 self.aivis.gaya = None
@@ -279,6 +307,16 @@ class Suara:
         except Exception as e:
             print(f"[suara] Edge gagal, pakai suara browser: {type(e).__name__}: {e}")
             return None
+
+    def _simpan_pendek(self, teks, ekspresi):
+        """Celetukan yang pernah terucap diingat, jadi besok langsung terdengar juga."""
+        try:
+            CELETUKAN.parent.mkdir(exist_ok=True)
+            isi = json.loads(CELETUKAN.read_text("utf-8")) if CELETUKAN.exists() else []
+            CELETUKAN.write_text(json.dumps([*(x for x in isi if x[0] != teks), [teks, ekspresi]][-200:], ensure_ascii=False), "utf-8")
+            self._berkas("aivis", teks, ekspresi).write_bytes(self.pendek[_polos(teks)])
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
 
     async def _elevenlabs(self, teks, ekspresi):
         isi = {"text": f"{ARAHAN.get(ekspresi, '')} {teks}".strip(), "language_code": "ja" if JEPANG.search(teks) else "id",

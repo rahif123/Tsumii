@@ -2,6 +2,7 @@
 import asyncio
 import ctypes
 import json
+import time
 import os
 from ctypes import wintypes
 from pathlib import Path
@@ -41,6 +42,7 @@ class Aivis:
         self.exe = Path(exe) if exe else next((p for p in TEMPAT if p.exists()), None)
         self.proses = self.job = self.gaya = self.sesi = None
         self.giliran = asyncio.Lock()
+        self.terakhir = self.sesak = -1e9       # kapan terakhir bersuara, dan kapan kartu grafisnya terakhir ketahuan penuh
 
     @property
     def siap(self):
@@ -100,7 +102,24 @@ class Aivis:
 
     async def ucapkan(self, teks, ekspresi):
         async with self.giliran:        # satu per satu, supaya kalimat pertama tidak berebut kartu grafis
-            return await self._buat(teks, self.gaya, ekspresi)
+            try:
+                return await self._buat(teks, self.gaya, ekspresi)
+            finally:
+                self.terakhir = time.monotonic()
+
+    async def hangatkan(self):
+        """Bangunkan kartu grafisnya selagi Claude masih berpikir. Sesudah diam beberapa detik, kalimat pertama dua kali lebih lama."""
+        kini = time.monotonic()
+        if not self.siap or self.giliran.locked() or kini - self.terakhir < 1.5 or kini - self.sesak < 60:
+            return
+        async with self.giliran:
+            try:
+                await self._buat("うん。", self.gaya, "netral", 5)
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                pass                    # galat sungguhan muncul saat bicara
+            self.terakhir = time.monotonic()
+            if self.terakhir - kini > 1.2:      # kartu grafisnya dipakai game: pemanasan malah ikut antre
+                self.sesak = self.terakhir
 
     async def tutup(self):
         if self.sesi:

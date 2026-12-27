@@ -18,7 +18,7 @@ from .akrab import TAHAP, Akrab
 from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .niat import Niat
-from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
+from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, pembuka, urai
 from .kabar import Kabar
 from .kendali import Kendali
 from .laptop import Laptop
@@ -147,6 +147,8 @@ class Tsumii:
                 await self.siarkan({"jenis": "telinga", "keadaan": "senyap"})
             elif "bicara" in d:
                 self.didengar = d["bicara"]
+                if d["bicara"]:
+                    self.suara.siapkan()
                 await self.siarkan({"jenis": "telinga", "keadaan": "bicara" if d["bicara"] else "siap", "mode": self.mode_telinga})
             elif "siap" in d or "unduh" in d:
                 await self.siarkan({"jenis": "telinga", "keadaan": "siap" if "siap" in d else "mengunduh", "mb": d.get("unduh"), "mode": self.mode_telinga})
@@ -492,7 +494,14 @@ class Tsumii:
             semua.append(t)
             return t
 
+        dini = []                   # potongan pertama yang suaranya dibuat sebelum barisnya selesai
+
         def masukkan(ekspresi, ucapan, subtitle):
+            if dini:
+                awal = dini.pop()
+                if ucapan.startswith(awal) and (sisa := ucapan[len(awal):].strip()):
+                    antre.put_nowait((ekspresi, awal, subtitle, awalan.pop(awal)))
+                    ucapan = sisa
             t = awalan.pop(ucapan, None) or buat_suara(ekspresi, ucapan)
             antre.put_nowait((ekspresi, ucapan, subtitle, t))
 
@@ -506,8 +515,13 @@ class Tsumii:
                 for ekspresi, ucapan, subtitle in jadi:
                     masukkan(ekspresi, ucapan, subtitle)
                 jepang, pisah, _ = teks[diproses:].partition("||")
+                if not semua and (p := pembuka(jepang)):
+                    dini.append(p[1])
+                    awalan[p[1]] = buat_suara(*p)
                 if pisah:
                     ekspresi, ucapan = urai(jepang)
+                    if dini and ucapan.startswith(dini[0]):
+                        ucapan = ucapan[len(dini[0]):].strip()
                     if ucapan and ucapan not in awalan:
                         awalan[ucapan] = buat_suara(ekspresi, ucapan)
                 return

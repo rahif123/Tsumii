@@ -35,11 +35,16 @@ AWAL = 10                       # potongan sebelum suara terdeteksi, supaya suku
 MULAI = 4                       # potongan keras berturut-turut (120 md) baru dianggap bicara
 JEDA = 8                        # 0,24 detik diam: mulai menerjemahkan, siapa tahu kalimatnya memang sudah selesai
 HENING = 24                     # 0,7 detik diam berarti kalimatnya selesai
+CEPAT = 15                      # 0,45 detik sudah cukup kalau kalimatnya terdengar tuntas
 TERPENDEK = 9                   # kurang dari ini cuma ketukan atau batuk
 TERPANJANG = 20 * LAJU // POTONG
 SELA = 10                       # potongan bersuara (0,3 detik) sebelum dianggap menyela; harus tegas supaya dia tidak berhenti sendiri
 ISTIRAHAT = 60                  # detik sepi dalam mode panggil sebelum kartu grafisnya dilepas
 LANTAI = .0012                  # suara yang lebih pelan dari ini tidak pernah dianggap bicara
+
+# Kalimat yang berhenti di kata ini biasanya masih ada lanjutannya.
+GANTUNG = set("dan atau tapi tetapi terus trus lalu karena karna soalnya kalau kalo kalok jika yang yg di ke dari sama dengan buat untuk supaya biar jadi seperti kayak kek "
+              "adalah pas waktu sambil bahwa tentang aku kamu itu ini si eh em emm hmm hm anu apa mau bisa lagi tolong coba".split())
 
 # Whisper mengarang kalimat penutup video saat hanya mendengar derau.
 KARANGAN = re.compile(r"(terima kasih (telah|sudah) (menonton|menyaksikan)|sampai jumpa di (video|episode)|"
@@ -151,6 +156,12 @@ def layak(teks, yakin=0.0, kosong=0.0):
     return len(huruf) >= 2 and yakin > -1.1 and kosong < .7 and not KARANGAN.search(teks)
 
 
+def tuntas(teks):
+    """Kalimatnya terdengar selesai, jadi tidak perlu menunggu sunyi selama biasanya."""
+    kata = _kata(teks)
+    return len(kata) >= 2 and (kata[-1] not in GANTUNG or teks.rstrip().endswith("?")) and not re.search(r"(?:\.\.|…|,|-)\s*$", teks)
+
+
 def tanpa_ulangan(teks):
     """Whisper kadang mengulang kalimat pendek berkali-kali; sisakan satu."""
     hasil = []
@@ -184,6 +195,11 @@ class Pendengar:
                 self.kabari(bicara=True)
             if p.diam == JEDA and p.bersuara >= TERPENDEK and (self.dini is None or self.dini[1].done()):
                 self.dini = p.bersuara, self.kerja.submit(self.tulis, list(p.isi))
+            elif p.diam >= CEPAT and self.dini and self.dini[0] == p.bersuara and self.dini[1].done() and not self.dini[1].exception() \
+                    and (teks := self.dini[1].result()) and tuntas(teks[0]):
+                hasil, self.dini = self.dini[1], None
+                p.ulang()
+                self.selesai(hasil)
         elif tadi:
             hasil, self.dini = self.dini, None
             if ucapan:

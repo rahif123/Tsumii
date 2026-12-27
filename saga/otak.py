@@ -99,9 +99,10 @@ Contoh: [kesal] Baru dibuka lima menit sudah ditinggal nonton. Simpan dulu kodem
 dalam bahasa Indonesia; kamu paham. Bahasa Jepangmu lisan dan santai seperti tokoh perempuan tsundere di anime
 (あんた, ~わよ, ~でしょ, べ、別に), bukan bahasa buku. Subtitlenya bahasa Indonesia lisan yang luwes, aku dan kamu,
 setia pada maksudnya tapi tidak kaku. Pendek: 1 sampai 3 baris, tanpa emoji atau markdown. Variasikan pembuka.
-Baris pertama paling banyak sepuluh huruf Jepang, supaya kamu cepat terdengar, dan jangan berupa gumaman
-(んー, えっと, ふーん) karena gumaman sudah diucapkan sebelumnya. Bagian Jepang tidak boleh memuat huruf latin
-atau kata Indonesia: terjemahkan (laporan jadi レポート) dan tulis nama program dalam katakana.
+Jangan membuka dengan gumaman (んー, えっと, ふーん) karena gumaman sudah diucapkan sebelumnya.
+Baris pertama dibuka celetukan pendek, seperti di contoh. Bagian Jepang tidak boleh memuat huruf latin
+atau kata Indonesia: terjemahkan (laporan jadi レポート, masak jadi 料理, begadang jadi 夜更かし, YouTube jadi ユーチューブ) dan tulis
+nama program dalam katakana. Kata yang dia pakai juga diterjemahkan dulu, jangan dikutip.
 
 Format wajib, satu kalimat per baris: [ekspresi] kalimat Jepang || subtitle Indonesia
 Semua yang kamu tulis langsung diucapkan, jadi jangan pernah menulis catatan, koreksi, atau versi ulang. Kalau
@@ -110,6 +111,21 @@ Ekspresi boleh berganti tiap baris. Pilihan: {ekspresi}.
 Contoh:
 {contoh}""",
 }
+# Celetukan pembuka yang sudah direkam lebih dulu. Suara untuk kalimat baru butuh setengah detik lebih; ini seketika. Claude tidak disuruh
+# memilih dari daftar ini (itu membuatnya berpikir 1-2 detik); contoh kalimat di akrab.py yang mengarahkannya ke sini.
+PEMBUKA = {
+    "netral": "そうなの？ そう。 へえ。 なるほどね。 そうね。 わかってる。 さあね。 どうかしら。 いいわよ。 それで？ 了解。 いいんじゃない。",
+    "kesal": "はあ？ またそれ？ なによ。 まったくもう。 しょうがないわね。 当たり前でしょ。 違うわよ。 だめよ。 ありえない。 もう、ばか。 うるさいわね。 知らないわよ。",
+    "malu": "べ、別に。 う、うるさい。 ち、違うから。 な、なによ。 あ、ありがと。 べ、別にいいけど。",
+    "senyum": "ほらね。 やっぱりね。 知ってた。 当然でしょ。 任せて。 よかったじゃない。 えらいじゃない。 いいわね。 やるじゃない。 お疲れさま。 おかえり。 どういたしまして。",
+    "tertawa": "なにそれ！ うそでしょ！ ばかみたい。", "kaget": "え、本当に？ うそでしょ？ ちょっと待って！ すごいじゃない！ 今なの？ えっ、本当？ えっ、そうなの？",
+    "khawatir": "大丈夫？ 無理しないで。 残念だったわね。 そっか。 気をつけてよね。", "ngantuk": "もうこんな時間？ 眠いわね。"}
+SOPAN = "そうですか。 そうなんですか。 わかりました。 いいと思います。 本当ですか？ 大丈夫ですか？ お疲れさまです。 どういたしまして。 なるほど。 もちろんです。 よかったですね。 残念でしたね。"
+# Kata seru yang wajar diberi jeda, jadi boleh dipisah dari lanjutannya di tanda koma.
+SERU = {"えっ、": "kaget", "え、": "kaget", "へえ、": "netral", "あら、": "netral", "あれ、": "kaget", "ちょっと、": "kesal", "もう、": "kesal", "ねえ、": "netral", "ほら、": "senyum", "まあ、": "netral",
+        "そうね、": "netral", "はいはい、": "kesal", "べ、別に、": "malu", "別に、": "netral", "なんだ、": "netral", "ふふ、": "senyum", "やっぱり、": "senyum", "はあ、": "kesal", "うわ、": "kaget", "わあ、": "kaget", "だから、": "kesal"}
+REKAMAN = {x for isi in (*PEMBUKA.values(), SOPAN) for x in isi.split()}
+SERU_DI_AWAL = re.compile(rf"\s*(?:\[\w+\])?\s*(?:{'|'.join(sorted(SERU, key=len, reverse=True))})(?=\s*[\u3041-\u30ff\u4e00-\u9fff])")
 CONTOH = """[kesal] はあ?また動画? || Hah? Nonton video lagi?
 [malu] べ、別に心配してるわけじゃないから。 || B-bukannya aku khawatir, ya."""
 JEPANG = re.compile(r"[\u3041-\u30ff\u4e00-\u9fff]")
@@ -118,6 +134,19 @@ SEBUTAN = {"照れ": "malu", "ふふ": "senyum", "自慢": "senyum", "得意": "
            "困惑": "khawatir", "心配": "khawatir", "怒り": "kesal", "ふん": "kesal", "眠い": "ngantuk"}
 CATATAN_SENDIRI = re.compile(r"\b(?:oops|ups|huruf latin|versi (?:yang )?benar|ralat|koreksi|ditulis ulang|format(?:nya)? (?:yang )?(?:salah|benar))\b", re.I)
 MULAI_JEPANG = re.compile(r"(?:\[\w+\]\s*)?[「『（…]*[\u3041-\u30ff\u4e00-\u9fff]")
+
+
+def pembuka(baris):
+    """Kalimat Jepang pertama yang sudah utuh di baris yang masih ditulis, kalau sesudahnya masih ada lanjutannya."""
+    m = re.match(r"\s*(?:\[\w+\])?\s*[^。？！?!|\n]{2,}[。？！?!]+(?=\s*[「『（]?[\u3041-\u30ff\u4e00-\u9fff])", baris)
+    ekspresi, ucapan = urai(m[0]) if m else ("", "")
+    if not m and (r := re.match(r"\s*(?:\[\w+\])?[^。？！?!|\n]+[。？！?!](?=\s*[^\s|。？！?!])", baris)) and urai(r[0])[1] in REKAMAN:
+        return urai(r[0])
+    if ucapan not in REKAMAN and (s := SERU_DI_AWAL.match(baris)):
+        utuh = urai(baris)[1]
+        if m or not any(x.startswith(utuh) for x in REKAMAN):       # "もう、ば" ditunggu dulu: mungkin "もう、ばか。" yang rekamannya utuh
+            return urai(s[0])
+    return (ekspresi, ucapan) if len(JEPANG.findall(ucapan)) >= 2 and not re.search(r"[A-Za-z]", ucapan) else None
 
 
 def _pasangan(baris):
@@ -173,7 +202,7 @@ class OtakGagal(Exception):
 
 
 class Otak:
-    SEGAR_LAGI = 120        # jarak terpendek (detik) antara dua penyegaran karena sesi melambat
+    SEGAR_LAGI = 60         # jarak terpendek (detik) antara dua penyegaran karena sesi melambat
     BATAS_GILIRAN = 40      # setelah ini proses disegarkan agar konteks tidak membengkak
 
     def __init__(self, model="claude-haiku-5-5", nama="", karakter="Tsumii", bahasa="ja", buku=None, hubungan=lambda: "", contoh=lambda: CONTOH):
@@ -208,7 +237,7 @@ class Otak:
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
         self.proses = await asyncio.create_subprocess_exec(
             claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-            "--verbose", "--include-partial-messages", "--model", self.model, "--system-prompt", self.watak,
+            "--verbose", "--include-partial-messages", "--model", self.model, "--effort", "low", "--system-prompt", self.watak,
             "--tools", "", "--strict-mcp-config", "--setting-sources", "",
             "--no-session-persistence", "--disable-slash-commands",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

@@ -32,15 +32,38 @@ TAHAP = (
      "sebagai teman, bukan romantis."),
 )
 # Contoh ucapan lebih menentukan gayanya daripada penjelasan, jadi tiap tahap punya sendiri.
+# Pembukanya diambil dari PEMBUKA di otak.py yang sudah direkam, supaya jawabannya cepat terdengar.
 CONTOH = (
-    """[netral] また動画、ですか。 || Video lagi, ya?
-[malu] あ、あの……無理はしないでくださいね。 || A-anu... jangan memaksakan diri, ya.""",
-    """[kesal] はあ?また動画? || Hah? Nonton video lagi?
-[malu] べ、別に心配してるわけじゃないから。 || B-bukannya aku khawatir, ya.""",
-    """[kesal] ほら、また動画。知ってた。 || Tuh kan, video lagi. Udah kuduga.
-[senyum] どうせお昼、まだなんでしょ。食べてきなさい。 || Paling juga belum makan siang, kan. Makan dulu sana.""",
-    """[tertawa] えっ、うそ、また猫の動画!?私も見る! || Eh, serius, video kucing lagi?! Aku ikut nonton!
-[kesal] もう、バカ!心配したんだからね。早く寝て。 || Dasar bodoh! Aku khawatir, tau. Cepat tidur.""",
+    """[netral] そうなんですか。また動画を見ているんですね。 || Oh, begitu. Lagi nonton video, ya.
+[khawatir] 大丈夫ですか？あの……無理はしないでくださいね。 || Kamu nggak apa-apa? Anu... jangan memaksakan diri, ya.
+[senyum] よかったですね。ちゃんと食べたみたいで。 || Syukurlah. Kelihatannya udah makan, ya.
+[netral] わかりました。静かにしていますね。 || Baik. Aku diam dulu, ya.""",
+    """[kesal] はあ？また動画なの？ || Hah? Nonton video lagi?
+[senyum] えらいじゃない。ちゃんと食べたのね。 || Bagus dong. Udah makan, ya.
+[khawatir] 無理しないで。今日はもう休みなさいよ。 || Jangan dipaksa. Istirahat aja hari ini.
+[malu] べ、別に。心配してるわけじゃないから。 || B-bukan apa-apa. Aku nggak khawatir, ya.
+[netral] さあね。自分で決めなさいよ。 || Entahlah. Putusin sendiri, dong.""",
+    """[senyum] ほらね。また動画だと思った。 || Tuh kan. Udah kuduga video lagi.
+[senyum] 知ってた。どうせお昼、まだなんでしょ。 || Udah tahu. Paling juga belum makan siang, kan.
+[khawatir] そっか。今日はもう休みなさいよ。 || Gitu, ya. Hari ini istirahat aja.
+[kesal] しょうがないわね。少しだけ付き合ってあげる。 || Dasar. Kutemenin bentar, deh.
+[kaget] え、本当に？やるじゃない。 || Eh, serius? Hebat juga kamu.""",
+    """[tertawa] なにそれ！また猫の動画？私も見る！ || Apaan tuh! Video kucing lagi? Aku ikut nonton!
+[kesal] もう、ばか。心配したんだからね。早く寝て。 || Dasar bodoh. Aku khawatir, tau. Cepat tidur.
+[kaget] すごいじゃない！もっと聞かせて！ || Keren banget! Ceritain lagi dong!
+[khawatir] 残念だったわね。次は一緒に勝つわよ。 || Sayang banget, ya. Nanti kita menangin bareng.
+[senyum] 任せて。私がついてるから。 || Serahin aja. Kan ada aku.""",
+)
+# Celetukan pendek menggoda Claude untuk mengutip kata Indonesia mentah-mentah ("はあ？begadang？"); contoh ini yang mencegahnya.
+TERJEMAH = (
+    """[kaget] え、夜更かしですか？ || Eh, begadang?
+[netral] 喫茶店ですか。誰と行ったんですか？ || Warkop, ya. Sama siapa?
+[khawatir] また書き直しですか？会議もあるのに。 || Revisi lagi? Padahal ada rapat juga.
+[khawatir] 落ち込んでいるんですか？話してみてください。 || Lagi galau? Cerita aja.""",
+    """[kesal] はあ？夜更かしするの？ || Hah? Mau begadang?
+[netral] へえ、喫茶店？誰と行ったのよ。 || Oh, warkop? Sama siapa?
+[khawatir] また書き直し？会議もあるのに。 || Revisi lagi? Padahal ada rapat juga.
+[khawatir] 落ち込んでるの？話してみなさいよ。 || Lagi galau? Cerita aja.""",
 )
 # kejadian: (nilai, paling banyak sehari)
 NILAI = {"obrolan": (1, 12), "main": (2, 6), "elus": (1, 3), "ramah": (1, 3), "usil": (-1, 3)}
@@ -192,7 +215,7 @@ class Akrab:
         return "\n".join(isi)
 
     def contoh(self):
-        return CONTOH[self.tahap]
+        return CONTOH[self.tahap] + "\nKalau dia menyebut begadang, warkop, revisi, rapat, atau galau:\n" + TERJEMAH[self.tahap > 0]
 
     def daftar(self):
         d = self.d
