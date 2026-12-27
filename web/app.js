@@ -97,7 +97,7 @@ function lanjut(d) {
   }
 }
 function tambah(d) {
-  ucapan.antrean.push({ teks: d.kalimat ?? d.teks, asli: d.asli, ekspresi: d.ekspresi, audio: d.audio });
+  ucapan.antrean.push({ teks: d.kalimat ?? d.teks, asli: d.asli, ekspresi: d.ekspresi, audio: d.audio, diam: d.bisu });
   ucapan.akhir = d.akhir ?? true;
   if (!ucapan.jalan) putar(ucapan);
 }
@@ -153,7 +153,7 @@ function bergumam(d) {
   })().catch((e) => console.warn("Gumaman dilewati", e)).finally(() => { gumaman = null; });
 }
 
-async function putarSatu({ teks, asli, audio }, u) {
+async function putarSatu({ teks, asli, audio, diam }, u) {
   if (audio) {
     try {
       const biner = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
@@ -170,7 +170,7 @@ async function putarSatu({ teks, asli, audio }, u) {
   const suara = window.speechSynthesis?.getVoices().filter((v) => v.lang.startsWith(asli ? "ja" : "id"));
   await new Promise((ok) => {
     lepas = ok;
-    if (suara?.length) {
+    if (suara?.length && !diam) {
       const s = new SpeechSynthesisUtterance(asli || teks);
       s.voice = suara.find((v) => /gadis|nanami|haruka|female|damayanti/i.test(v.name)) ?? suara[0];
       s.lang = asli ? "ja-JP" : "id-ID"; s.pitch = 1.25; s.rate = 1.08;
@@ -178,7 +178,7 @@ async function putarSatu({ teks, asli, audio }, u) {
       s.onend = s.onerror = ok;
       speechSynthesis.speak(s);
     } else {
-      // Tanpa suara Indonesia sama sekali: subtitel dan gerak mulut saja.
+      // Tanpa suara Indonesia sama sekali, atau Kanon belum siap (jangan diganti suara orang lain): subtitel dan gerak mulut saja.
       denyutSuara = performance.now();
       bisu = setTimeout(ok, 900 + teks.length * 55);
     }

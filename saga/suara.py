@@ -21,7 +21,8 @@ ALAMAT = "https://api.elevenlabs.io"
 MENIPIS = 400           # sisa kredit saat mesin cadangan mulai disiapkan
 LIBUR = 3600            # jatah habis: periksa ElevenLabs lagi tiap sekian detik
 CUKUP = 120             # sisa kredit di bawah ini tidak cukup untuk satu jawaban utuh, jadi suaranya diganti sebelum mulai bicara
-TUNGGU = 50             # detik; mesinnya butuh sekitar 30 detik untuk menyala. Paling lama menunggu mesin cadangan menyala, supaya suaranya tetap sama
+TUNGGU = 25             # detik, paling lama menunggu mesin Kanon menyala. Lewat dari itu kalimatnya tampil tanpa suara, bukan dengan suara orang lain
+DIAM = b""              # sengaja tanpa suara: cukup subtitlenya
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
 ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "tertawa": "[laughs]", "kaget": "[surprised]",
           "khawatir": "[gently]", "ngantuk": "[sleepily]"}
@@ -234,7 +235,7 @@ class Suara:
                 self.pendek |= {_polos(u): mp3 for u, _, mp3 in await self.rekam_gumam(sumber=sumber, daftar=[(u, "", ekspresi) for u in isi.split()], hanya_cache=hanya_cache)}
             try:
                 for u, ekspresi in json.loads(CELETUKAN.read_text("utf-8")) if CELETUKAN.exists() else ():
-                    if (b := self._berkas(sumber, u, ekspresi)).exists():
+                    if (b := self._berkas(sumber, u, ekspresi)).exists() and b.stat().st_size > 1000:
                         self.pendek.setdefault(_polos(u), b.read_bytes())
             except (OSError, ValueError, TypeError):
                 pass
@@ -243,12 +244,12 @@ class Suara:
             raut = {u: e for u, _, e in daftar}
             self.seruan.setdefault(sumber, {})[apa] = [(u, t, raut[u], mp3) for u, t, mp3 in jadi]
 
-    def _berkas(self, sumber, ucapan, ekspresi, folder=AKAR / ".cache-suara"):
+    def _berkas(self, sumber, ucapan, ekspresi, folder=None):
         sidik = f"aivis|{self.aivis.nama}|{ucapan}" if sumber == "aivis" else f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
         sidik += "" if ekspresi == "netral" else f"|{ekspresi}"
-        return folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
+        return (folder or CELETUKAN.parent) / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
 
-    async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs", daftar=GUMAM, hanya_cache=False):
+    async def rekam_gumam(self, folder=None, sumber="elevenlabs", daftar=GUMAM, hanya_cache=False):
         """[(ucapan, subtitle, audio)] dari cache; yang belum ada dibuat sekali saja."""
         hasil = []
         for ucapan, subtitle, *ekspresi in daftar:
@@ -263,7 +264,7 @@ class Suara:
                     else:
                         async with self.jatah:
                             mp3 = await asyncio.wait_for(self._elevenlabs(ucapan, ekspresi), 10)
-                    folder.mkdir(exist_ok=True)
+                    berkas.parent.mkdir(exist_ok=True)
                     berkas.write_bytes(mp3)
                 hasil.append((ucapan, subtitle, berkas.read_bytes()))
             except Exception as e:
@@ -272,7 +273,7 @@ class Suara:
         return hasil
 
     async def ucapkan(self, teks, ekspresi="netral"):
-        """Audio (bytes), atau None bila semua gagal; halaman lalu memakai suara browser."""
+        """Audio (bytes), DIAM bila Kanon ada tapi belum bisa bersuara, atau None bila semua gagal; halaman lalu memakai suara browser."""
         if self.utama:
             try:
                 async with self.jatah:      # antre di luar batas waktu; urutannya sesuai kalimat
@@ -282,12 +283,15 @@ class Suara:
             except Exception as e:
                 print(f"[suara] ElevenLabs gagal, pindah ke cadangan: {type(e).__name__}: {e}")
                 self.siapkan_cadangan()
-        elif mp3 := self.pendek.get(_polos(teks)):
-            return mp3
         else:
             self.siapkan_cadangan()
+            if self.sumber == "aivis" and (mp3 := self.pendek.get(_polos(teks))):       # kalau lanjutannya bukan Kanon, pembukanya juga jangan
+                return mp3
         for coba in (1, 2) if JEPANG.search(teks) else ():
             if not await self._tunggu_cadangan():
+                if self.cadangan and not self.cadangan.done():
+                    print("[suara] mesin Kanon belum siap: kalimat ini tampil tanpa suara")
+                    return DIAM
                 break
             try:
                 mp3 = await self.aivis.ucapkan(teks, ekspresi)
@@ -300,8 +304,8 @@ class Suara:
                 self.aivis.gaya = None
                 self.siapkan_cadangan()
             except Exception as e:
-                print(f"[suara] AivisSpeech gagal, pakai suara Edge: {type(e).__name__}: {e}")
-                break
+                print(f"[suara] AivisSpeech gagal, kalimat ini tampil tanpa suara: {type(e).__name__}: {e}")
+                return DIAM
         try:
             return await asyncio.wait_for(self._edge(teks), 12) or None
         except Exception as e:

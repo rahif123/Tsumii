@@ -35,6 +35,15 @@ os.environ["SAGA_AKRAB"] = str(Path(tempfile.gettempdir()) / f"tsumii-akrab-uji-
 CONTOH = server.AKAR / "setelan.contoh.json"
 
 
+def setUpModule():
+    """Rekaman dari uji jangan sampai masuk ke folder suara yang asli."""
+    folder = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(folder.cleanup)
+    ganti = mock.patch("saga.suara.CELETUKAN", Path(folder.name) / "celetukan.json")
+    ganti.start()
+    unittest.addModuleCleanup(ganti.stop)
+
+
 class Saringan(unittest.TestCase):
     def test_judul_rahasia_dibuang(self):
         for exe, judul in [("WhatsApp.exe", "Budi"), ("chrome.exe", "Mutasi - Bank Jago"),
@@ -262,6 +271,27 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         s.aivis.ucapkan, s.aivis.nyalakan, s._edge, s.rekam_semua = ucapkan, nyalakan, edge, rekam
         self.assertEqual(await asyncio.gather(s.ucapkan("ばか。"), s.ucapkan("もう。")), [b"kanon"] * 2)
         self.assertEqual(dipakai[0], 7)
+
+    async def test_satu_jawaban_tidak_pernah_dua_suara(self):
+        s = Suara({**baca_setelan(), "suara_elevenlabs": ""})
+        s.pendek = {"はあ？": b"rekaman"}
+
+        async def edge(_):
+            return b"edge"
+
+        async def lama():
+            await asyncio.sleep(9)
+
+        async def macet(*_):
+            raise asyncio.TimeoutError
+        s._edge, s.siapkan_cadangan = edge, lambda: None
+        self.assertEqual([await s.ucapkan(x) for x in ("はあ？", "また動画？")], [b"edge"] * 2)     # Kanon tidak ada: semuanya Edge
+        s.gumam["aivis"], s.cadangan = [("ん", "Hm", b"g")], asyncio.create_task(lama())
+        with mock.patch("saga.suara.TUNGGU", .2):
+            self.assertEqual([await s.ucapkan(x) for x in ("はあ？", "また動画？")], [b"rekaman", b""])   # masih menyala: lebih baik diam
+        s.cadangan.cancel()
+        s.aivis.gaya, s.aivis.ucapkan = 7, macet
+        self.assertEqual(await s.ucapkan("また動画？"), b"")
 
     async def test_sapaan_bangun_tidak_menunggu_mesin(self):
         t, kabar, dijawab = Tsumii({**baca_setelan(), "suara_elevenlabs": ""}), [], []

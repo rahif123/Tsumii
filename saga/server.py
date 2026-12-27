@@ -22,7 +22,7 @@ from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, pembuka, ura
 from .kabar import Kabar
 from .kendali import Kendali
 from .laptop import Laptop
-from .suara import SERUAN, Suara, baca_env, kalimat_jadi
+from .suara import DIAM, SERUAN, Suara, baca_env, kalimat_jadi
 
 PORT = int(os.environ.get("SAGA_PORT", 8765))
 ASAL_SAH = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
@@ -550,7 +550,7 @@ class Tsumii:
                 await self.siarkan({"jenis": "ucap" if pertama else "lanjut", "id": nomor,
                                     "ekspresi": ekspresi, "kalimat": k, "akhir": False,
                                     "asli": ucapan if ucapan != k else None,
-                                    "audio": base64.b64encode(mp3).decode() if mp3 else None})
+                                    "audio": base64.b64encode(mp3).decode() if mp3 else None, "bisu": mp3 == DIAM})
                 pertama = False
             await self.siarkan({"jenis": "selesai", "id": nomor})
 
