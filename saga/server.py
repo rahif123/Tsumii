@@ -472,6 +472,7 @@ class Tsumii:
         self.nomor += 1
         nomor, t0 = self.nomor, time.perf_counter()
         self.suara.siapkan()
+        tahap = []                  # detik sampai kalimat pertama Claude; sisanya waktu membuat suara
         antre = asyncio.Queue()     # (ekspresi, ucapan, subtitle, tugas suara), None = habis
         semua, diproses = [], 0
 
@@ -479,6 +480,8 @@ class Tsumii:
 
         def buat_suara(ekspresi, ucapan):
             t = asyncio.create_task(self.suara.ucapkan(ucapan, ekspresi))
+            if not semua:
+                tahap.append(time.perf_counter() - t0)
             semua.append(t)
             return t
 
@@ -521,7 +524,8 @@ class Tsumii:
                     await self.siarkan({"jenis": "tulis", "ekspresi": ekspresi, "kalimat": k})
                 mp3 = await t
                 if pertama:
-                    print(f"[jeda] mulai bicara setelah {time.perf_counter() - t0:.1f} dtk")
+                    jeda = time.perf_counter() - t0
+                    print(f"[jeda] {datetime.now():%H:%M:%S} mulai bicara setelah {jeda:.1f} dtk (Claude {tahap[0]:.1f}, suara {jeda - tahap[0]:.1f})")
                 await self.siarkan({"jenis": "ucap" if pertama else "lanjut", "id": nomor,
                                     "ekspresi": ekspresi, "kalimat": k, "akhir": False,
                                     "asli": ucapan if ucapan != k else None,
@@ -830,6 +834,10 @@ def main():
         if s.connect_ex(("127.0.0.1", PORT)) == 0:
             return                              # sudah bangun; cukup satu Tsumii
     if sys.stdout is None:                      # dijalankan tanpa jendela konsol
+        try:
+            (AKAR / "tsumii.log").replace(AKAR / "tsumii-lalu.log")     # sesi sebelumnya, untuk mencari sebab kalau ada yang aneh
+        except OSError:
+            pass
         sys.stdout = sys.stderr = open(AKAR / "tsumii.log", "w", encoding="utf-8", buffering=1)
     baca_env(AKAR / ".env")
     if awal.dari_awal():
