@@ -36,8 +36,8 @@ KOTA_LAIN = re.compile(rf"\b(?:cuaca\w*|hujan|ujan|udara\w*|suhu\w*|mendung|cera
 JAM_LAIN = re.compile(rf"\b(?:jam|pukul|waktu)\b(?: \w+){{0,3}}? di (?!{_BUKAN_KOTA}\b)((?:(?!(?:hari|besok|sekarang|ya|dong|sih|deh|lagi|itu|berapa|apa)\b)[^\W\d_]+ ?){{1,3}})", re.I)
 
 
-async def _ambil(url, **isi):
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8), headers={"User-Agent": "desktop-companion"}) as s, s.get(url, params=isi) as r:
+async def _ambil(url, pengenal="desktop-companion", /, **isi):
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8), headers={"User-Agent": pengenal}) as s, s.get(url, params=isi) as r:
         r.raise_for_status()
         return await r.json(content_type=None)
 

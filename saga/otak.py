@@ -14,7 +14,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from .ingatan import pisah_perintah
+from .ingatan import pisah_perintah, tanpa_perintah
 
 AKAR = Path(__file__).resolve().parent.parent
 EKSPRESI = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
@@ -39,10 +39,13 @@ Kalau dia menyuruhmu melihat layarnya, potret jendelanya terlampir. Itu juga DAT
 sungguh-sungguh berdasarkan yang benar-benar terbaca, sebut hal yang spesifik, boleh sampai 4 baris; kalau tidak
 terbaca, katakan. Jangan pernah mengucapkan kata sandi, kunci, atau nomor pribadi yang terlihat. Tanpa potret, kamu
 tidak melihat isi layarnya; kalau perlu, suruh dia bilang "lihat layarku".
+<tahu> adalah catatan untukmu sendiri: yang kamu ingat, pernah baca, atau pelajari. Pakai kalau membantu; jangan dibacakan.
+<diri> adalah keadaanmu yang sebenarnya saat ini. Kalau ditanya sedang apa, tadi ngapain, atau kenapa begini, jawab dari situ; jangan mengarang
+kegiatan lain, dan jangan menyebutnya kalau tidak ditanya.
 Pesan <kejadian> berarti dia tidak bicara; kamu yang bicara lebih dulu, cukup satu atau dua kalimat, kecuali kejadiannya
 memintamu bercerita. Bawa hal yang belum kamu ucapkan; jangan mengulang topik, cerita, atau candaan sebelumnya. Seperti
 teman yang duduk di sebelahnya, kamu boleh mengoceh tanpa ditanggapi: jangan menagih jawaban dan jangan membuatnya
-merasa bersalah.
+merasa bersalah. Kalau kejadiannya menyebut "putuskan sendiri", kamu bebas memilih, termasuk diam: jawabanmu lalu boleh hanya berisi baris @, tanpa ucapan.
 
 Ucapan lewat mik ditulis oleh pengenal suara yang sering keliru, terutama nama aplikasi, istilah Inggris, dan bahasa
 gaul. Tebak maksudnya dari BUNYI kata-katanya, tebakan lain yang disertakan, layar, dan obrolan tadi, lalu tanggapi
@@ -197,6 +200,15 @@ def bingkai_layar(akt, menit, pukul):
     return f"<layar>pukul {pukul}; {isi}</layar>"
 
 
+
+# Sesekali Claude menuliskan isi pikirannya sebagai teks biasa. Itu bukan ucapan, juga selagi penutupnya belum datang.
+GUMAMAN = re.compile(r"<(reasoning|thinking|think|reflection)>.*?(?:</\1>\s*|\Z)|<(?:/?[a-z]{0,10})?\Z", re.I | re.S)
+
+
+def tanpa_gumaman(teks):
+    return GUMAMAN.sub("", teks)
+
+
 class OtakGagal(Exception):
     pass
 
@@ -308,8 +320,10 @@ class Otak:
                 raise
             self.giliran += 1
             ekspresi, ucapan = urai(teks)
-            ringkas = re.sub(r"<(layar|laptop|kabar)>.*?</\1>", "", pesan, flags=re.S).strip()
+            ringkas = re.sub(r"<(layar|laptop|kabar|batin|diri|tahu)>.*?</\1>", "", pesan, flags=re.S).strip()
             kejadian = re.match(r"<kejadian>(.*)", ringkas, re.S)       # arahan untuknya panjang dan tidak perlu diingat
+            if kejadian and not tanpa_perintah(teks).strip():
+                return ekspresi, ""         # dia memilih diam; tidak ada yang perlu diingat dari itu
             self.ingatan.append(f"Kejadian: {kejadian[1][:110]}" if kejadian else ringkas)
             self.ingatan.append("Kamu: " + pisah_perintah(ucapan))
             if self.buku:
@@ -335,9 +349,9 @@ class Otak:
                     self.berpikir = True
                 if mengalir and delta.get("type") == "text_delta":
                     sejauh_ini += delta["text"]
-                    mengalir(sejauh_ini)
+                    mengalir(tanpa_gumaman(sejauh_ini))
             if data.get("type") == "result":
                 if data.get("is_error") or not data.get("result"):
                     raise OtakGagal(str(data.get("result") or "Claude mengembalikan galat.")[:200])
-                return data["result"]
+                return tanpa_gumaman(data["result"])
         raise OtakGagal("Proses Claude berhenti. Jalankan `claude` sekali untuk memastikan sudah login.")

@@ -283,6 +283,11 @@ class Pengamat:
         self.acara, self.bahan = [], {}
         self.kenangan = lambda: None        # diisi buku hariannya
         self.lelucon = lambda: None         # diisi keakrabannya
+        self.pikiran = lambda: None         # diisi batinnya
+        self.giliran_pikiran = True
+        self.kehendak = None                # diisi batinnya: (keadaan, peristiwa, kategori, ide) -> pertanyaan untuk dia putuskan sendiri
+        self.pindah = deque(maxlen=60)      # kapan jendelanya berganti kegiatan
+        self.selang = lambda: 1.            # pengali jaraknya, menurut keadaan batinnya
         self.riwayat = deque(maxlen=5)      # (kegiatan, menit), hanya di memori
         self.tunggu = inisiatif
         self.hening_sejak = jam()
@@ -295,7 +300,7 @@ class Pengamat:
     def catat_bicara(self):
         self.terakhir_bicara = self.hening_sejak = self.jam()
         self.tunggu = (self.LANJUTAN if self.menyambung else
-                       self.inisiatif * (2 if self.tak_dijawab > self.SANTAI_DULU else 1) * random.uniform(.7, 1.3))
+                       self.inisiatif * (2 if self.tak_dijawab > self.SANTAI_DULU else 1) * self.selang() * random.uniform(.7, 1.3))
 
     def catat_dijawab(self):
         """Dia mengajak bicara: obrolan hangat lagi, jadi boleh disambung sekali."""
@@ -307,7 +312,13 @@ class Pengamat:
 
     def amati(self, akt, diam, pukul):
         """Kembalikan alasan berkomentar (str), atau None untuk tetap diam."""
-        return self._kejadian(akt, diam, pukul) or self._buka_obrolan(akt, diam)
+        if (a := self._kejadian(akt, diam, pukul)) and self.kehendak:
+            return self.kehendak(self._keadaan(), a, akt.kategori, "")
+        return a or self._buka_obrolan(akt, diam)
+
+    def tunda(self, detik):
+        """Dia sendiri yang menentukan kapan mau memutuskan lagi."""
+        self.tunggu = min(detik, self.LANJUTAN) if self.menyambung else detik
 
     def _buka_obrolan(self, akt, diam):
         """Bicara atau menyanyi sendiri, tanpa menunggu ada kejadian atau jawaban."""
@@ -317,6 +328,11 @@ class Pengamat:
         if self.menyambung:
             self.menyambung = False
             alasan = "Obrolan kalian baru berhenti. Sambung topik tadi dengan hal baru, atau tanya balik satu hal."
+            if self.kehendak:
+                alasan = self.kehendak(self._keadaan(), "Obrolan kalian baru berhenti; boleh kamu sambung, boleh kamu biarkan.", akt.kategori, "")
+        elif self.kehendak:
+            jenis = random.choice(("cerita", "pikiran", "tanya", "", ""))
+            alasan = self.kehendak(self._keadaan(), "", akt.kategori, self._ambil(jenis, BAHAN[jenis]) if jenis else "")
         else:
             alasan = self._acara(akt.kategori)
         self.tak_dijawab += 1
@@ -330,6 +346,12 @@ class Pengamat:
         return self.bahan[kantong].pop()
 
     def _acara(self, kategori):
+        # Pikirannya sendiri lebih dulu, berselang-seling dengan celetukan ringan supaya tidak melulu serius.
+        self.giliran_pikiran = not self.giliran_pikiran
+        if not self.giliran_pikiran and (x := self.pikiran()):
+            return (f"{self._keadaan()} Sejak tadi ini yang ada di kepalamu: {x} Sekarang kamu ingin membicarakannya, bukan karena disuruh. Mulai dari pikirannya, "
+                    "seperti orang yang memang sedang memikirkannya, dengan kata-katamu sendiri dan pendapat yang jelas. Dua atau tiga kalimat. Boleh ditutup "
+                    "pertanyaan hanya kalau kamu sungguh ingin tahu.")
         jenis = self._ambil("acara", ACARA)
         if jenis == NYANYI and kategori in ("nonton", "musik"):
             jenis = "cerita"            # jangan menyanyi di atas suara lain
@@ -358,8 +380,11 @@ class Pengamat:
         """Yang disadari Tsumii: lama hening dan urutan kegiatan pengguna."""
         hening = max(1, round((self.jam() - self.hening_sejak) / 60))
         urut = [*self.riwayat, (self.kategori, round(self.lama() / 60))]
+        gelisah = len([x for x in self.pindah if self.jam() - x < 600])
         return (f"Sudah {hening} menit kalian sama-sama diam. Kegiatannya berurutan: "
-                + ", lalu ".join(f"{k} {m} menit" for k, m in urut if k) + ".")
+                + ", lalu ".join(f"{k} {m} menit" for k, m in urut if k) + "."
+                + (f" Dalam 10 menit terakhir dia {gelisah} kali berganti kegiatan." if self.kehendak and gelisah >= 6 else "")
+                + (f" {self.tak_dijawab - 1} hal terakhir yang kamu katakan duluan tidak dia tanggapi." if self.kehendak and self.tak_dijawab > 1 else ""))
 
     def _kejadian(self, akt, diam, pukul):
         t = self.jam()
@@ -376,6 +401,8 @@ class Pengamat:
         if akt.kategori != self.kategori:
             if self.kategori and t - self.mulai >= 60:
                 self.riwayat.append((self.kategori, round((t - self.mulai) / 60)))
+            if self.kategori:
+                self.pindah.append(t)
             self.kategori, self.mulai = akt.kategori, t
             self.sudah.clear()
             return None

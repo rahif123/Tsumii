@@ -119,6 +119,18 @@ Lelucon dan panggilannya diusulkan Claude lewat `@lelucon` dan `@panggilan`, lal
 
 **Suit yang jujur.** Tangannya diacak program sebelum tombol pilihanmu muncul, dan pemenangnya dihitung program. Claude tidak ikut campur, jadi dia tidak bisa curang.
 
+**Kehidupan sendiri yang berlanjut.** Paling sering tiap 30 menit dan paling banyak 12 kali sehari, `saga/batin.py` meminta proses Claude tersendiri merenung sebagai Tsumii: apa yang dia rasakan dan sebabnya, proyek pikirannya sendiri, pendiriannya, dan hal yang ingin dia bicarakan. Hasilnya diperiksa kode, disimpan di `.batin.json`, dan dibawa ke semua obrolan, jadi tetap sama sesudah laptop dimatikan. Kira-kira separuh celetukannya berasal dari situ. Saat sepi, program hanya memberitahukan situasinya; dia sendiri yang memutuskan bicara, melakukan sesuatu, atau diam beserta alasannya, dan berapa menit lagi mau memikirkannya lagi (2 sampai 30). Program mencatat ajakannya disambut atau tidak di tiap kegiatan, dan catatan itu ikut dia pertimbangkan. Kalau `kontak_wikipedia` diisi (Wikipedia mewajibkan alamat kontak), dia juga membaca sampai 4 artikel sehari tentang topik yang membuatnya penasaran; topik yang menyinggung hal tentangmu tidak pernah dikirim.
+
+**Keseharian.** Tanpa Claude, dia memilih kegiatan berikutnya menurut jam, energi, suasana hati, dan yang baru saja dia lakukan: teh di pagi hari, musik di sore hari, tidur larut malam. Yang terpotong dia teruskan sesudahnya, dan kalau diajak bicara saat tidur dia bangun.
+
+**Kamar.** Klik kanan, **Buka kamarnya**. Kegiatannya dikerjakan di perabotnya masing-masing. Isinya mengikuti catatannya: satu buku untuk tiap artikel atau topik yang sungguh dia pelajari, satu kertas di papan untuk tiap perkembangan kegiatannya, dan langit menurut jam laptop. Digambar dengan kode (`python -m alat.gambar_kamar`).
+
+**Kenangan bersama.** Kejadian yang berarti (`.kenangan.json`) dicatat saat dia merenung, tapi hanya kalau menunjuk baris obrolan yang benar-benar ada. Dia bisa menanyakan kelanjutannya esok hari, dan mengaku tidak ingat kalau tidak tercatat.
+
+**Belajar tentang manusia.** Dengan `kontak_wikipedia` terisi, sampai dua kali sehari dia mempelajari satu dari 22 topik (mendengarkan, cemas, kecewa, sudut pandang orang lain, dan lain-lain) dari Wikipedia dan ulasan ilmiah di Europe PMC. Kutipannya diperiksa kode ada di sumbernya, lalu dia diuji pada satu kasus tanpa melihat sumber; hanya yang lolos yang memengaruhi caranya menanggapimu. Topik yang ternyata dibutuhkan dalam obrolan didahulukan, dan cara yang berkali-kali meleset dipelajari ulang. Pengujinya juga AI, jadi "lolos" bukan jaminan benar, dan dia bukan psikolog. Dugaan perasaanmu dibuat di laptop dari kata-katamu dan tidak disimpan; Europe PMC hanya menerima nomor artikelnya, dan Wikipedia hanya judul topik beserta alamat kontakmu. Catatannya di `.belajar.json`. Semuanya bisa dijeda, dilihat, dan dihapus lewat klik kanan.
+
+**Keadaannya sendiri.** Energi, rasa penasaran, kejahilan, dan keinginan mengobrolnya dihitung aturan biasa dari yang sungguh terjadi, lalu memengaruhi seberapa sering dia bicara dan apa yang dilakukan badannya. Dia juga tahu keadaannya yang sebenarnya: kalau ditanya sedang apa, jawabannya cocok dengan yang terlihat di layar, dan dia tahu dirinya tidak mengalami apa pun selama laptop mati. Ini tiruan kehidupan batin, bukan kesadaran; kalau sungguh ditanya, dia mengaku AI. Lihat dan hapus lewat klik kanan, **Ingatan dan pengingat**; hentikan sementara lewat **Jeda inisiatifnya**, atau matikan dengan `"batin": false`.
+
 **Ingatan yang tidak bisa dititipi orang lain.** Claude tidak menulis ke ingatan secara langsung. Dia mengusulkan lewat baris seperti `@pengingat 19:00 | makan malam`, lalu kode biasa yang memeriksa dan menyimpannya di `.ingatan.json`. Usulan hanya diterima dari ucapanmu; jawaban atas potret layar atau judul jendela tidak bisa mengubah ingatan, dan kata sandi ditolak. Kalau dia mengaku akan mengingatkan tanpa benar-benar mencatat, programnya memberi tahu kamu. Pengingat tetap berbunyi walau Claude sedang tidak bisa dihubungi, asalkan laptopnya menyala.
 
 Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
@@ -129,7 +141,7 @@ Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo 
 
 ### Mengajak bicara lebih dulu
 
-Tsumii tidak menunggu ditanggapi. Kira-kira tiap 2,5 menit dia melakukan sesuatu sendiri: bercerita, menggumamkan pikirannya, bertanya, atau menyanyi. Kalau empat kali tidak dijawab, jaraknya menjadi sekitar 5 menit. Dia diam saat kamu di aplikasi chat atau rapat, membuka jendela rahasia, atau tidak menyentuh laptop. Atur lewat `jeda_inisiatif_detik`; nilai `0` mematikannya.
+Tsumii tidak menunggu diajak bicara; kapan dan apa yang dia lakukan diputuskannya sendiri (lihat "Kehidupan sendiri yang berlanjut"). Dengan `"batin": false`, kira-kira tiap 2,5 menit dia melakukan sesuatu menurut undian: bercerita, menggumamkan pikirannya, bertanya, atau menyanyi. Kalau empat kali tidak dijawab, jaraknya menjadi sekitar 5 menit. Dia diam saat kamu di aplikasi chat atau rapat, membuka jendela rahasia, atau tidak menyentuh laptop. Atur lewat `jeda_inisiatif_detik`; nilai `0` mematikannya.
 
 **Menagih janji.** "Aku mau tidur" dicatat Claude sebagai `@niat tidur | pergi`, lalu `saga/niat.py` yang menentukan kapan itu dilanggar: malah membuka hiburan, balik lagi setelah pergi sebentar, atau 10 menit kemudian masih di depan laptop. Tagihannya paling banyak tiga kali, dan tetap teringat walau laptopnya sempat dimatikan. Dalam uji, 21 dari 21 ucapan (termasuk yang mengecoh, seperti "aku nggak mau tidur") ditangani dengan benar.
 
@@ -159,7 +171,8 @@ Kredit suara: AivisSpeech: 花音. Lagu: VOICEVOX:四国めたん, VOICEVOX:波�
 | Teks jawaban Tsumii | ElevenLabs atau layanan suara Microsoft Edge; tidak ke mana-mana saat memakai AivisSpeech |
 | Suaramu, kalau mik dipakai | Tetap di laptop; hanya teksnya yang ke Claude. Tampilan `"jendela"` memakai pengenal suara milik browser |
 | Suara dari speaker, selama mik menyala | Tetap di memori laptop, hanya untuk membuang gema |
-| Lama tiap jenis kegiatan | Claude, saat dirangkum |
+| Lama tiap jenis kegiatan | Claude, saat dirangkum dan saat Tsumii merenung |
+| Catatan tentangmu dan 20 baris obrolan terakhir | Claude, saat mengobrol dan saat Tsumii merenung |
 
 Ketikan tidak pernah dibaca, dan isi layar hanya dilihat kalau kamu memintanya. Untuk rangkuman harian, Tsumii menyimpan jenis kegiatan dan lamanya di `.harian.json` selama 14 hari, tanpa nama program atau judul jendela; hapus lewat klik kanan, **Ingatan dan pengingat**. Buku hariannya juga bisa dihapus di sana. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
 

@@ -21,7 +21,7 @@ ALAMAT = "https://api.elevenlabs.io"
 MENIPIS = 400           # sisa kredit saat mesin cadangan mulai disiapkan
 LIBUR = 3600            # jatah habis: periksa ElevenLabs lagi tiap sekian detik
 CUKUP = 120             # sisa kredit di bawah ini tidak cukup untuk satu jawaban utuh, jadi suaranya diganti sebelum mulai bicara
-TUNGGU = 25             # detik, paling lama menunggu mesin Kanon menyala. Lewat dari itu kalimatnya tampil tanpa suara, bukan dengan suara orang lain
+TUNGGU = 1              # detik, paling lama menunggu mesin Kanon menyala (bisa dua menit kalau RAM penuh). Lewat dari itu kalimatnya tampil tanpa suara
 DIAM = b""              # sengaja tanpa suara: cukup subtitlenya
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
 ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "tertawa": "[laughs]", "kaget": "[surprised]",

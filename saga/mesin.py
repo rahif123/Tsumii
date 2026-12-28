@@ -17,6 +17,29 @@ GERAK = {"netral": (1.05, 1.2, 1.0), "kesal": (1.18, 1.5, 1.3), "malu": (1.14, 1
          "tertawa": (1.12, 1.5, 1.5), "kaget": (1.2, 1.6, 1.5), "khawatir": (.97, 1.1, 1.1), "ngantuk": (.88, 1.0, .8)}
 
 
+GEMUK = 450 * 2 ** 20           # byte RAM mesin suara yang dianggap berlebihan; untuk bicara dia hanya memakai sekitar 260 MB
+
+
+def ringankan(pid=None, batas=0):
+    """Kembalikan RAM sisa memuat model. Yang masih dipakai ditarik lagi oleh Windows saat disentuh, jadi tidak ada yang rusak."""
+    if os.name != "nt":
+        return False
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype, k.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.K32EmptyWorkingSet.argtypes = k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+    proses = k.OpenProcess(0x0500, False, pid or os.getpid())       # QUERY_INFORMATION | SET_QUOTA
+    if not proses:
+        return False
+    try:
+        info = (ctypes.c_size_t * 9)()                  # PROCESS_MEMORY_COUNTERS (64-bit): [2] = RAM yang sedang dipakai
+        if batas and not (k.K32GetProcessMemoryInfo(proses, info, ctypes.sizeof(info)) and info[2] > batas):
+            return False
+        return bool(k.K32EmptyWorkingSet(proses))
+    finally:
+        k.CloseHandle(proses)
+
+
 def ikat_umur(pid):
     """Masukkan proses ke Job Windows, supaya ikut mati walau server ditutup paksa. Kembalikan pegangannya."""
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -90,8 +113,15 @@ class Aivis:
                 gaya = s["styles"][0]["id"]
                 await self._buat("準備できたわよ。", gaya, "netral", 60)       # yang pertama lambat, jadi dipancing di sini
                 self.gaya = gaya
+                self.ringankan(0)
                 return True
         print(f"[mesin] suara {self.nama} belum terpasang di AivisSpeech")
+        return False
+
+    def ringankan(self, batas=GEMUK):
+        """Hanya mesin yang kita nyalakan sendiri, dan hanya selagi dia tidak bersuara."""
+        if self.proses and self.proses.returncode is None and not self.giliran.locked():
+            return ringankan(self.proses.pid, batas)
         return False
 
     async def _buat(self, teks, gaya, ekspresi, detik=10):

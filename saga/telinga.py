@@ -14,6 +14,7 @@ telepon. Jadi dia tidak mendengar dirinya sendiri dan boleh disela. Tanpa pereda
 selama dia bicara.
 """
 import collections
+import ctypes
 import json
 import os
 import queue
@@ -23,6 +24,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from .mesin import ringankan
 
 MODEL = Path(__file__).resolve().parent.parent / ".model-telinga"
 BESAR, KECIL = "large-v3-turbo", "small"        # untuk kartu grafis NVIDIA, dan untuk prosesor
@@ -39,7 +42,8 @@ CEPAT = 15                      # 0,45 detik sudah cukup kalau kalimatnya terden
 TERPENDEK = 9                   # kurang dari ini cuma ketukan atau batuk
 TERPANJANG = 20 * LAJU // POTONG
 SELA = 10                       # potongan bersuara (0,3 detik) sebelum dianggap menyela; harus tegas supaya dia tidak berhenti sendiri
-ISTIRAHAT = 60                  # detik sepi dalam mode panggil sebelum kartu grafisnya dilepas
+ISTIRAHAT = 60                  # detik sepi dalam mode panggil sebelum kartu grafisnya dilepas, kalau memorinya memang dibutuhkan
+LEGA = 2500                     # MB memori kartu grafis yang masih kosong; di atas ini modelnya dibiarkan di sana, bukan di RAM
 LANTAI = .0012                  # suara yang lebih pelan dari ini tidak pernah dianggap bicara
 
 # Kalimat yang berhenti di kata ini biasanya masih ada lanjutannya.
@@ -292,6 +296,22 @@ def kartu_grafis():
         return False
 
 
+def grafis_kosong():
+    """MB memori kartu grafis yang masih kosong, atau 0 kalau tidak diketahui."""
+    try:
+        nv, kartu, isi = ctypes.WinDLL("nvml"), ctypes.c_void_p(), (ctypes.c_ulonglong * 3)()      # isi: total, kosong, terpakai
+        if nv.nvmlInit_v2():
+            return 0
+        try:
+            if nv.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(kartu)) or nv.nvmlDeviceGetMemoryInfo(kartu, isi):
+                return 0
+            return isi[1] >> 20
+        finally:
+            nv.nvmlShutdown()
+    except (OSError, AttributeError):
+        return 0
+
+
 def muat(model, nama):
     """Muat pengenal suara; kembalikan fungsi potongan -> daftar tebakan."""
     if model == "otomatis":
@@ -335,6 +355,7 @@ def _muat(model, nama, alat):
         """Lepaskan memori kartu grafis (sekitar 860 MB); modelnya menunggu di memori biasa."""
         if cepat and otak.model.model_is_loaded:
             otak.model.unload_model(to_cpu=True)
+            ringankan()
 
     def siaga():
         if not otak.model.model_is_loaded:
@@ -356,6 +377,7 @@ def _muat(model, nama, alat):
     get_speech_timestamps(np.zeros(LAJU, "f4"))         # pemanasan, supaya ucapan pertama tidak lambat
     dengarkan(np.zeros(LAJU, "f4"))
     tulis.istirahat, tulis.siaga = istirahat, siaga
+    ringankan()                                         # sisa memuat model: sekitar 600 MB yang tidak disentuh lagi
     return tulis
 
 
@@ -526,8 +548,11 @@ def utama(model, nama, mode="bebas", disela=True):
                     lepas = False
                     pendengar.kerja.submit(tulis.siaga)         # dimuat lagi selagi kamu masih bicara
             elif not lepas and not penyimak.terbuka and time.monotonic() - terpakai > ISTIRAHAT:
-                lepas = True
-                pendengar.kerja.submit(tulis.istirahat)
+                if grafis_kosong() > LEGA:
+                    terpakai = time.monotonic() - ISTIRAHAT + 15      # tidak ada yang butuh; periksa lagi nanti
+                else:
+                    lepas = True
+                    pendengar.kerja.submit(tulis.istirahat)
     if peredam:
         peredam.tutup()
     mik.close()
