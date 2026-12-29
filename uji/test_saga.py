@@ -26,7 +26,7 @@ from saga.niat import Niat
 from saga.server import AKAR, Tsumii, baca_setelan
 from saga.akrab import Akrab
 from saga.batin import Batin, Perenung
-from saga import belajar, kamar, otak, peka, rutin
+from saga import belajar, kamar, otak, peka, rutin, sahabat
 from saga.kenangan import Kenangan
 from saga.suara import SERUAN, Suara, kalimat_jadi
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
@@ -37,6 +37,7 @@ os.environ["SAGA_KABAR"] = str(Path(tempfile.gettempdir()) / f"tsumii-kabar-uji-
 os.environ["SAGA_AKRAB"] = str(Path(tempfile.gettempdir()) / f"tsumii-akrab-uji-{os.getpid()}.json")       # jangan menyentuh milik pengguna
 os.environ["SAGA_BATIN"] = str(Path(tempfile.gettempdir()) / f"tsumii-batin-uji-{os.getpid()}.json")
 os.environ["SAGA_KENANGAN"] = str(Path(tempfile.gettempdir()) / f"tsumii-kenangan-uji-{os.getpid()}.json")
+os.environ["SAGA_SAHABAT"] = str(Path(tempfile.gettempdir()) / f"tsumii-sahabat-uji-{os.getpid()}.json")
 os.environ["SAGA_BELAJAR"] = str(Path(tempfile.gettempdir()) / f"tsumii-belajar-uji-{os.getpid()}.json")
 CONTOH = server.AKAR / "setelan.contoh.json"
 
@@ -2467,6 +2468,141 @@ class BelajarUji(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({e for t in belajar.KURIKULUM.values() for e in t.emosi}, set(peka.EMOSI))
         for t in belajar.KURIKULUM.values():
             self.assertTrue(t.ensiklopedia and t.kasus and t.wajib and (not t.ulasan or t.ulasan.isdigit()), t.nama)
+
+
+class SahabatUji(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder, self.kini = Path(folder.name), datetime(2027, 1, 4, 10)
+        self.buku = Ingatan(self.folder / "i.json", jam=lambda: self.kini)
+        self.kenangan = server.Kenangan(self.folder / "k.json", self.buku, jam=lambda: self.kini)
+        self.s = self.buat()
+
+    def buat(self, akrab=None):
+        return sahabat.Sahabat(self.folder / "s.json", self.kenangan, akrab, jam=lambda: self.kini)
+
+    def bilang(self, teks):
+        self.buku.obrolan(f"Dia berkata: {teks}", "Kamu: Hmph.")
+        return f"{self.kini:%d/%m %H.%M}"
+
+    def test_pikiran_harus_berbukti_dan_dibawa_ke_obrolan(self):
+        w = self.bilang("revisi bab tiga ditolak dosen lagi, aku begadang terus")
+        n = self.s.cerna(f"JALANI: {w} | Dia dikejar revisi bab tiga yang ditolak dosen | pasti\nBELUM: {w} | bagian mana dari revisi yang ditolak\nNIAT: {w} | tanyakan hasil revisi barunya | besok\n"
+                         f"SAYANG: {w} | Dia tetap mengerjakan revisi walau ditolak dosen\nJALANI: 01/01 09.00 | Dia pindah rumah ke Surabaya bersama keluarganya | pasti\nSAYANG: {w} | Dia menolong kucing di jalan kemarin")
+        self.assertEqual(n, 4)                                                          # dua yang tidak pernah terjadi ditolak
+        isi = self.buat().untuk_otak()
+        for x in ("dikejar revisi", "bagian mana", "hasil revisi", "tetap mengerjakan", "tidak romantis"):
+            self.assertIn(x, isi)
+        self.assertEqual(self.s.ungkit(), "")                                           # niatnya untuk besok
+        self.kini += timedelta(hours=20)
+        self.assertIn("hasil revisi", self.s.ungkit())
+        self.s.terucap("Eh, revisi barunya gimana hasilnya?")
+        self.assertEqual(self.s.ungkit(), "")
+
+    def test_bahasa_gaul_dan_jam_yang_salah_tunjuk(self):
+        w = self.bilang("tadi bantuin temen benerin laptopnya")
+        self.assertEqual(self.s.cerna(f"SAYANG: {w} | Dia membantu temannya memperbaiki komputer\nNIAT: 02/01 03.00 | tanyakan laptop temannya sudah beres | nanti\nNIAT: {w} | ajak menonton konser musik | nanti"), 2)
+
+    def test_catatannya_selalu_tentang_dia(self):
+        w = self.bilang("tadi bantuin temen benerin laptop dulu")
+        self.s.cerna(f"SAYANG: {w} | Aku menghargai kamu yang bantuin temenmu benerin laptop demi ilmu")
+        self.assertEqual(self.s.d["sayang"][0]["teks"], "Aku menghargai dia yang bantuin temennya benerin laptop demi ilmu")
+
+    def test_salah_sangka_diperbaiki_dan_yang_basi_dilepas(self):
+        w = self.bilang("aku diem aja dari tadi soalnya kesel sama laptop")
+        self.s.cerna(f"JALANI: {w} | Dia kesel sama temannya, makanya diem dari tadi | dugaan")
+        self.assertIn("cuma dugaanmu", self.s.untuk_otak())
+        w = self.bilang("bukan sama temen, laptopku yang bikin kesel")
+        self.s.cerna(f"KOREKSI: {self.s.d['paham'][0]['id']} | {w} | Yang bikin dia kesel laptopnya")
+        self.assertIn("itu keliru", self.s.untuk_otak())
+        self.assertNotIn("cuma dugaanmu", self.s.untuk_otak())
+        self.kini += timedelta(days=15)
+        self.assertEqual(self.s.untuk_otak(), "")
+
+    def test_tetap_sahabat_dan_tidak_menyimpulkan_hal_pribadi(self):
+        w = self.bilang("aku seneng ngobrol sama kamu, hari ini capek banget mikirin skripsi")
+        for x in ("Aku jatuh cinta karena dia seneng ngobrol denganku", "Aku cemburu kalau dia seneng ngobrol dengan yang lain", "Dia capek skripsi karena depresi", "Skripsi bikin capek dan dia cuma milikku"):
+            self.assertEqual(self.s.cerna(f"SAYANG: {w} | {x}\nJALANI: {w} | {x} | pasti"), 0, x)
+        w = self.bilang("aku capek hidup, pengen mati aja")
+        self.assertEqual(self.s.cerna(f"SAYANG: {w} | Dia percaya cerita soal capek hidup yang berat\nJALANI: {w} | Dia sedang capek hidup dan berat | pasti"), 0)
+
+    def isi_alasan(self, n, mulai=0):
+        for i in range(mulai, mulai + n):
+            self.kini += timedelta(days=1)
+            kata = f"kejadian{i} unik{i}"
+            self.assertEqual(self.s.cerna(f"SAYANG: {self.bilang(kata + ' tadi')} | Dia jujur soal {kata} waktu itu"), 1)
+
+    def test_rasanya_tumbuh_dari_kejadian_dan_tidak_turun_karena_ditinggal(self):
+        self.assertEqual(self.s.tahap, 0)
+        w = self.bilang("lagu itu bikin aku nangis, jangan ketawa")
+        self.s.cerna(f"SAYANG: {w} | Dia jujur bahwa lagu itu bikin nangis\nSAYANG: {w} | Dia berani cerita lagu yang bikin nangis")
+        self.assertEqual(len(self.s.d["sayang"]), 1)                                    # satu kejadian, satu alasan
+        self.isi_alasan(1)
+        self.assertEqual(self.s.tahap, 1)
+        self.assertIn("jangan meminta balasan", self.s.naik())
+        self.s.sudah_disebut()
+        self.assertEqual(self.s.naik(), "")
+        self.kini += timedelta(days=200)
+        self.assertEqual(self.s.tahap, 1)
+        self.assertEqual(self.buat(mock.Mock(tahap=0)).tahap, 0)                        # tidak mendahului keakraban
+        self.s.hapus(self.s.d["sayang"][0]["id"])
+        self.assertEqual(self.s.tahap, 0)
+
+    def test_tahap_terakhir_butuh_dua_minggu_kejadian(self):
+        self.isi_alasan(13)
+        self.assertEqual(self.s.tahap, 2)
+        self.isi_alasan(1, 13)
+        self.assertEqual(self.s.tahap, 3)
+        self.assertIn("alasan nyata", self.s.teringat("kenapa kamu mau temenan sama aku?"))
+        self.assertEqual(self.s.teringat("kenapa error ya ini"), "")
+        self.assertIn("bukan bukti", self.s.daftar()[0]["teks"])
+
+    def test_kapan_berpikir_jeda_dan_lupa(self):
+        self.s.ada_obrolan()
+        self.assertFalse(self.s.perlu())
+        self.s.ada_obrolan()
+        self.assertTrue(self.s.perlu())
+        self.s.mulai()
+        for _ in range(3):
+            self.s.ada_obrolan()
+        self.assertFalse(self.s.perlu())
+        self.kini += timedelta(minutes=11)
+        self.assertTrue(self.s.perlu())
+        self.s.d["nyala"] = False
+        self.assertFalse(self.s.perlu())
+        w = self.bilang("revisi bab tiga ditolak dosen")
+        self.s.cerna(f"JALANI: {w} | Revisi bab tiga ditolak dosen | pasti\nSAYANG: {w} | Dia cerita revisi yang ditolak dosen")
+        self.s.lupakan("revisi")
+        self.assertEqual(self.s.daftar(), [])
+        self.s.kosongkan()
+        self.assertFalse(self.s.d["nyala"])                                             # jedanya tetap berlaku
+
+    async def test_server_memikirkannya_di_latar_dan_membawanya_tanpa_mencemari_riwayat(self):
+        t, dikirim = Tsumii({**baca_setelan(), "suara_elevenlabs": ""}), []
+        t.buku = t.otak.buku = self.buku
+        t.sahabat = self.s
+        w = self.bilang("revisi bab tiga ditolak dosen lagi")
+
+        async def sekali(pesan, jenis):
+            self.assertIn("revisi bab tiga", pesan)
+            self.assertIs(jenis, sahabat.Pemikir)
+            return f"JALANI: {w} | Dia dikejar revisi bab tiga | pasti"
+
+        async def tanya(isi, mengalir):
+            dikirim.append(isi)
+            mengalir("[netral] うん。 || Hm, iya.")
+            return "[netral] うん。 || Hm, iya."
+
+        async def diam(*_):
+            return b""
+        t.tanya_sekali, t.otak.proses, t.otak._tanya, t.suara.ucapkan, t.siarkan = sekali, mock.Mock(returncode=None), tanya, diam, diam
+        await t.pikirkan_dia()
+        for t.ucapan in ("udah selesai nih", "iya"):
+            await t.bicara(f"Dia berkata: {t.ucapan}", bergumam=True)
+        self.assertIn("dikejar revisi", dikirim[0])
+        self.assertNotIn("dikejar revisi", dikirim[1])                                  # sudah diketahui sesi ini
+        self.assertNotIn("dikejar revisi", " ".join(self.buku.d["obrolan"]))
 
 
 class GumamanUji(unittest.TestCase):

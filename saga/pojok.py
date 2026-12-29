@@ -555,6 +555,7 @@ class Pojok:
         self.mik = ""                   # "", menyiapkan, mengunduh, siap, bicara
         self.mode_mik = "mati"          # mati, panggil (menunggu namanya disebut), atau bebas
         self.bola = self.suit = self.kamar = None
+        self.sahabat = None             # sedang boleh memikirkan pengguna (None: tidak tersedia)
         self.belajar = None             # sedang boleh belajar sendiri (None: tidak tersedia)
         self.isi_kamar = {}             # banyaknya buku dan catatan di kamarnya
         self.mik_gagal = self.berbunyi = False
@@ -805,6 +806,8 @@ class Pojok:
         m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
         if self.mandiri is not None:
             m.add_command(label="Jeda inisiatifnya" if self.mandiri else "Biarkan dia berinisiatif lagi", command=lambda: self.s.kirim(jenis="mandiri", nyala=not self.mandiri))
+        if self.sahabat is not None:
+            m.add_command(label="Jeda pikirannya tentangku" if self.sahabat else "Biarkan dia memikirkanku lagi", command=lambda: self.s.kirim(jenis="sahabat", nyala=not self.sahabat))
         if self.belajar is not None:
             m.add_command(label="Jeda belajarnya" if self.belajar else "Biarkan dia belajar lagi", command=lambda: self.s.kirim(jenis="belajar", nyala=not self.belajar))
         m.add_command(label="Tutup kamarnya" if self.kamar else "Buka kamarnya", command=self.alih_kamar)
@@ -924,6 +927,7 @@ class Pojok:
         bagian = (("Buku harian Tsumii (rahasia, katanya)", "diari", "Belum ada. Dia menulis tiap malam sesudah kamu cukup lama di laptop."),)
         if d.get("hanya") != "diari":
             bagian = (("Hubungan kalian", "akrab", ""),
+                      ("Pikiran diam-diamnya tentangmu", "sahabat", "Belum ada. Dia memikirkannya sesudah kalian mengobrol."),
                       ("Kenangan kalian berdua", "kenangan", "Belum ada. Dia menyimpan kejadian yang berarti, bukan semua obrolan."),
                       ("Yang dipelajari Tsumii tentang manusia", "belajar", "Belum ada. Dia belajar paling banyak dua topik sehari, saat kalian sedang diam."),
                       ("Kehidupan Tsumii sendiri", "batin", "Belum ada. Beri dia waktu untuk memikirkan hidupnya."),
@@ -1028,7 +1032,7 @@ class Pojok:
         elif jenis == "layar":
             self.memantau, self.fokus = d.get("memantau", self.memantau), d.get("fokus", 0)
             self.gerak.akrab, self.gerak.ingin, self.mandiri = int(jepit(d.get("akrab", 1), 0, 3)), d.get("ingin"), d.get("mandiri")
-            self.isi_kamar, self.belajar = d.get("kamar") or {}, d.get("belajar")
+            self.isi_kamar, self.belajar, self.sahabat = d.get("kamar") or {}, d.get("belajar"), d.get("sahabat")
             if (wajah := d.get("wajah", "netral")) != self.wajah:       # raut mukanya selagi diam mengikuti suasana hatinya
                 if not self.kini and self.gerak.nama == self.wajah:
                     self.gerak.ekspresi(wajah)

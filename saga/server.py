@@ -18,6 +18,7 @@ from .akrab import RAMAH, TAHAP, Akrab
 from .batin import RASA, Batin, Perenung, baca_wikipedia
 from .belajar import KURIKULUM, Belajar, Pelajar
 from .kenangan import Kenangan
+from .sahabat import Pemikir, Sahabat
 from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .niat import Niat
@@ -59,6 +60,10 @@ class Tsumii:
         self.kenangan = Kenangan(AKAR / os.environ.get("SAGA_KENANGAN", ".kenangan.json"), self.buku)
         self.batin = Batin(AKAR / os.environ.get("SAGA_BATIN", ".batin.json"), kenangan=self.kenangan) if setelan["batin"] else None
         self.belajar = Belajar(AKAR / os.environ.get("SAGA_BELAJAR", ".belajar.json"))
+        self.sahabat = Sahabat(AKAR / os.environ.get("SAGA_SAHABAT", ".sahabat.json"), self.kenangan, self.akrab)
+        self.memikirkan = None  # tugas memikirkan temannya, di latar
+        if self.batin:
+            self.batin.sahabat = self.sahabat
         self.sesi_belajar = None
         self.pagi = None        # tugas menggeliat sesudah tidur malam
         self.merenung = None    # tugas merenung di latar
@@ -102,7 +107,7 @@ class Tsumii:
 
     def jati_diri(self):
         """Hubungan kalian dan kehidupannya sendiri, dibaca lagi tiap sesi Claude yang baru."""
-        return "\n".join(filter(None, (self.akrab.untuk_otak(), self.kenangan.untuk_otak(), self.belajar.untuk_otak(), self.batin and self.batin.untuk_otak())))
+        return "\n".join(filter(None, (self.akrab.untuk_otak(), self.kenangan.untuk_otak(), self.sahabat.untuk_otak(), self.belajar.untuk_otak(), self.batin and self.batin.untuk_otak())))
 
     async def siarkan(self, data):
         for ws in list(self.klien):
@@ -187,6 +192,7 @@ class Tsumii:
         """Ucapan atau ketikan pengguna. Suit dan bola dijalankan program; sisanya untuk Claude."""
         if pisah := self.akrab.dari_ucapan(teks):
             self.kabar_lewat.append(f"(Kalian baru bertemu lagi sesudah {pisah} hari. Akui dengan gengsi bahwa kamu sadar, tanpa membuatnya merasa bersalah.)")
+        self.sahabat.ada_obrolan()
         if self.batin:
             self.batin.ada_obrolan()
             self.batin.alami("diajak bicara")
@@ -347,9 +353,19 @@ class Tsumii:
         except Exception as e:          # internet putus, atau jawabannya aneh
             print(f"[batin] gagal membaca {topik}: {type(e).__name__}")
 
-    async def tanya_sekali(self, pesan):
+    async def pikirkan_dia(self):
+        """Sesudah obrolan reda: apa yang sebenarnya sedang dia jalani, dan apa yang mau dilakukan untuknya."""
+        self.sahabat.mulai()
+        try:
+            n = self.sahabat.cerna(await self.tanya_sekali(self.sahabat.bahan(self.buku), Pemikir))
+            print(f"[sahabat] memikirkan dia: {n} catatan, rasa {self.sahabat.tahap}")
+        except OtakGagal as e:
+            self.sahabat.gagal += 1
+            print(f"[sahabat] {e}")
+
+    async def tanya_sekali(self, pesan, jenis=Pelajar):
         """Sesi Claude yang benar-benar baru, tanpa ingatan apa pun."""
-        otak = Pelajar(self.s["model"], karakter=self.s["nama_karakter"])
+        otak = jenis(self.s["model"], karakter=self.s["nama_karakter"])
         otak.disegarkan = float("inf")
         try:
             teks = []
@@ -417,7 +433,7 @@ class Tsumii:
                 "lama": int(self.pengamat.lama()), "fokus": self.fokus.sisa() if self.fokus else 0, "akrab": self.akrab.tahap,
                 "wajah": RASA[self.batin.rasa] if self.batin else "netral", "ingin": self.batin.ingin() if self.batin else None,
                 "mandiri": self.batin.d["mandiri"] if self.batin else None, "kamar": {**self.batin.isi_kamar(), "buku": len(self.batin.d["temuan"]) + len(self.belajar.dikuasai)} if self.batin else {},
-                "belajar": self.belajar.d["nyala"] if self.s["kontak_wikipedia"] else None}
+                "belajar": self.belajar.d["nyala"] if self.s["kontak_wikipedia"] else None, "sahabat": self.sahabat.d["nyala"] if self.batin else None}
 
     def mulai_fokus(self, menit, kerja=""):
         self.fokus = pantau.Fokus(menit, kerja[:80]) if menit else None
@@ -518,11 +534,13 @@ class Tsumii:
                     self.akrab.kosongkan()
                     self.kenangan.kosongkan()
                     self.belajar.kosongkan()
+                    self.sahabat.kosongkan()
                     if self.batin:
                         self.batin.kosongkan()
                     self.otak.segarkan()
                 elif berhasil:
                     self.kenangan.lupakan(isi)
+                    self.sahabat.lupakan(isi)
                     if self.batin:
                         self.batin.lupakan(isi)
                 kabar.append("Sudah kulupakan." if berhasil else
@@ -584,8 +602,10 @@ class Tsumii:
             self.kabar_lewat = []
         if bergumam and (dulu := self.diari.untuk_otak(pesan)):
             pesan += f"\n{dulu}"
-        if bergumam and (tahu := [x for x in (self.belajar.terapkan(self.ucapan), self.kenangan.teringat(self.ucapan), self.batin and self.batin.teringat(self.ucapan)) if x]):
+        if bergumam and (tahu := [x for x in (self.belajar.terapkan(self.ucapan), self.sahabat.teringat(self.ucapan), self.kenangan.teringat(self.ucapan), self.batin and self.batin.teringat(self.ucapan)) if x]):
             pesan += "\n<tahu>" + "\n".join(tahu) + "</tahu>"
+        if baru := self.sahabat.kabar_baru():
+            pesan += f"\n{baru}"
         if bergumam and harian.MINTA.search(pesan):
             pesan += f"\n(Catatan program: {self.harian.untuk_otak()} Pakai angkanya persis.{self.s['bahasa_suara'] == 'ja' and SEBUT_JEPANG or ''})"
         if self.batin:
@@ -763,6 +783,14 @@ class Tsumii:
             self.mulai_bicara(f"<kejadian>Kamu baru sadar kalian makin akrab. {TAHAP[n][3]} Ucapkan satu atau dua kalimat yang menunjukkan perubahan itu secara halus, "
                               "misalnya hal kecil yang kini terasa biasa. Jangan mengumumkannya, jangan menyebut tahap, dan jangan memberi julukan baru sekarang.</kejadian>", sesudah=self.makin_akrab)
             return
+        if not f and (x := self.sahabat.naik()) and pantau.lama_diam() < 60 and self.pengamat.jam() - self.pengamat.hening_sejak > 60 and not (
+                self.aktivitas and self.aktivitas.kategori == "main game"):
+            self.mulai_bicara(f"<kejadian>{x}</kejadian>", sesudah=self.sahabat.sudah_disebut)
+            return
+        if self.batin and (not self.memikirkan or self.memikirkan.done()) and not self.didengar and (not self.tugas or self.tugas.done()) and (
+                self.pengamat.jam() - self.pengamat.hening_sejak > 45) and self.sahabat.perlu():
+            self.memikirkan = asyncio.create_task(self.pikirkan_dia())
+            return
         if (not self.menulis or self.menulis.done()) and pantau.lama_diam() > 15 and (t := self.diari.perlu_ditulis(self.s["jam_rangkuman"])):
             self.menulis = asyncio.create_task(self.tulis_diari(t))
             return
@@ -906,14 +934,14 @@ async def ws_masuk(req):
                                   " sangat singkat.</kejadian>")
             elif jenis in ("ingatan", "hapus"):
                 if jenis == "hapus":
-                    if d.get("apa") in ("harian", "diari", "akrab", "kenangan", "belajar") or d.get("apa") == "batin" and saga.batin:
+                    if d.get("apa") in ("harian", "diari", "akrab", "kenangan", "belajar", "sahabat") or d.get("apa") == "batin" and saga.batin:
                         getattr(saga, d["apa"]).hapus(d.get("id"))
                     else:
                         saga.buku.hapus(d.get("apa"), d.get("id"))
                 elif d.get("hanya") == "diari" and saga.diari.d["halaman"]:
                     asyncio.create_task(saga.seru("diari"))
                 await ws.send_json({"jenis": "ingatan", "hanya": d.get("hanya"), "diari": saga.diari.daftar(), "catatan": saga.buku.d["catatan"], "pengingat": saga.buku.d["pengingat"],
-                                    "harian": saga.harian.daftar(), "akrab": saga.akrab.daftar(), "kenangan": saga.kenangan.daftar(), "belajar": saga.belajar.daftar(), "batin": saga.batin.daftar() if saga.batin else []})
+                                    "harian": saga.harian.daftar(), "akrab": saga.akrab.daftar(), "kenangan": saga.kenangan.daftar(), "belajar": saga.belajar.daftar(), "sahabat": saga.sahabat.daftar(), "batin": saga.batin.daftar() if saga.batin else []})
             elif jenis == "badan" and saga.batin:
                 saga.batin.lapor_badan(str(d.get("keadaan")), d.get("kegiatan"), d.get("di_jendela"), d.get("bentuk"), bool(d.get("tidur")), d.get("di_kamar"))
                 if not saga.pagi and saga.batin.bangun_pagi():
@@ -925,6 +953,10 @@ async def ws_masuk(req):
             elif jenis == "belajar":
                 saga.belajar.d["nyala"], saga.belajar.galat = bool(d.get("nyala")), 0
                 saga.belajar.simpan()
+                await saga.siarkan(saga.status())
+            elif jenis == "sahabat":
+                saga.sahabat.d["nyala"], saga.sahabat.gagal = bool(d.get("nyala")), 0
+                saga.sahabat.simpan()
                 await saga.siarkan(saga.status())
             elif jenis == "sentuh":
                 await saga.tersentuh(d.get("apa"), d.get("suasana"))
@@ -1008,7 +1040,7 @@ def buat_app(setelan=None, pantau_nyala=True):
         if saga.harian.belum:
             saga.harian.simpan()
         await saga.pasang_telinga("mati")
-        for x in (saga.menulis, saga.merenung):
+        for x in (saga.menulis, saga.merenung, saga.memikirkan):
             if x:
                 x.cancel()
         await saga.otak.tutup()

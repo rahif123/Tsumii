@@ -15,12 +15,15 @@ INGATKAH = re.compile(r"\b(?:inget|ingat|inget\w*|kenang\w*|dulu|waktu itu|perna
 UMUM = set("yang dan aku kamu dia kita kami itu ini ada tidak nggak gak enggak juga sudah udah belum lagi tadi dengan untuk dari pada bisa mau jadi tapi karena kalau kalo saat waktu "
            "seperti sangat sekali banget cuma hanya masih akan atau oleh kepada tentang lalu terus sama dong sih deh kok aja saja apa siapa kapan kenapa gimana bagaimana hari bilang berkata "
            "tsumii tsumi kejadian ingat inget pernah dulu punya merasa lebih".split())
+GAUL = {"temen": "teman", "temenan": "teman", "berteman": "teman", "benerin": "perbaiki", "memperbaiki": "perbaiki", "bantuin": "bantu", "membantu": "bantu", "ngerjain": "kerja", "mengerjakan": "kerja",
+        "cerita": "cerita", "bercerita": "cerita", "ceritain": "cerita", "seneng": "senang", "males": "malas", "capek": "lelah", "cape": "lelah"}
 AKHIRAN = re.compile(r"(?:nya|ku|mu|kah|lah)$")
 
 
 def _inti(teks):
     """Kata yang bermakna, tanpa akhiran milik: 'skripsiku' sama dengan 'skripsi'."""
-    return {AKHIRAN.sub("", k) if len(k) > 5 else k for k in _kata(teks)} - UMUM
+    dasar = {AKHIRAN.sub("", k) if len(k) > 5 else k for k in _kata(teks)}
+    return {GAUL.get(k, k) for k in dasar} - UMUM
 
 
 class Kenangan:
@@ -50,7 +53,7 @@ class Kenangan:
             print(f"[kenangan] gagal disimpan: {e}")
 
     # --- mencatat
-    def bukti(self, penunjuk, teks):
+    def bukti(self, penunjuk, teks, sama=2):
         """(kapan, baris obrolan) yang mendukung teksnya, atau None. Harus ada ucapan pengguna di sekitar waktu itu."""
         m = re.search(r"(\d{1,2})/(\d{1,2})\s+(\d{1,2})[.:](\d{2})", penunjuk)
         if not m:
@@ -72,7 +75,7 @@ class Kenangan:
         kata = _inti(teks)
         baris = max(dekat, key=lambda b: len(_inti(b[12:]) & kata), default=None)
         # Satu kata yang kebetulan sama belum cukup jadi bukti.
-        return (t, baris) if baris and len(set().union(*(_inti(b[12:]) for b in dekat)) & kata) >= 2 else None
+        return (t, baris) if baris and len(set().union(*(_inti(b[12:]) for b in dekat)) & kata) >= sama else None
 
     def usulkan(self, isi):
         """'28/12 13.15 | kejadiannya | artinya bagiku | 4 | yang masih kutunggu kabarnya'. True kalau disimpan."""
