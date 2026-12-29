@@ -39,6 +39,7 @@ os.environ["SAGA_BATIN"] = str(Path(tempfile.gettempdir()) / f"tsumii-batin-uji-
 os.environ["SAGA_KENANGAN"] = str(Path(tempfile.gettempdir()) / f"tsumii-kenangan-uji-{os.getpid()}.json")
 os.environ["SAGA_SAHABAT"] = str(Path(tempfile.gettempdir()) / f"tsumii-sahabat-uji-{os.getpid()}.json")
 os.environ["SAGA_BELAJAR"] = str(Path(tempfile.gettempdir()) / f"tsumii-belajar-uji-{os.getpid()}.json")
+server.volume = lambda: 50       # uji tidak boleh bergantung pada volume laptop
 CONTOH = server.AKAR / "setelan.contoh.json"
 
 
@@ -2603,6 +2604,30 @@ class SahabatUji(unittest.IsolatedAsyncioTestCase):
         self.assertIn("dikejar revisi", dikirim[0])
         self.assertNotIn("dikejar revisi", dikirim[1])                                  # sudah diketahui sesi ini
         self.assertNotIn("dikejar revisi", " ".join(self.buku.d["obrolan"]))
+
+
+class SunyiUji(unittest.IsolatedAsyncioTestCase):
+    async def test_memberi_tahu_kenapa_tidak_terdengar(self):
+        t, terkirim = Tsumii(baca_setelan()), []
+
+        async def siarkan(d):
+            terkirim.append(d)
+        t.siarkan = siarkan
+        self.assertIn("masih disiapkan", await t.alasan_sunyi(server.DIAM))
+        self.assertEqual(await t.alasan_sunyi(server.DIAM), "")                         # sekali saja
+        with mock.patch("saga.server.pantau.lama_diam", return_value=1):
+            await t.suara_kembali()
+            await t.suara_kembali()
+        self.assertEqual([d["kalimat"] for d in terkirim if d["jenis"] == "ucap"], ["Ah, aa. ...Oke, suaraku udah keluar."])
+        t.kendali = True
+        with mock.patch("saga.server.volume", return_value=8) as v:
+            self.assertIn("8%", await t.alasan_sunyi(b"mp3"))
+            self.assertEqual(await t.alasan_sunyi(b"mp3"), "")
+            self.assertEqual(v.call_count, 1)
+        t.volume_dicek = False
+        with mock.patch("saga.server.volume", return_value=40):
+            self.assertEqual(await t.alasan_sunyi(b"mp3"), "")
+        self.assertEqual(await t.alasan_sunyi(None), "")
 
 
 class GumamanUji(unittest.TestCase):

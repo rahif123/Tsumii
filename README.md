@@ -158,7 +158,7 @@ Terjemahannya tampil di balon di atas kepala Tsumii. Pada tampilan `"jendela"`, 
 Dipakai berurutan; yang tidak tersedia dilewati.
 
 1. **ElevenLabs**: isi `ELEVENLABS_API_KEY` di `.env` dan `suara_elevenlabs` di `setelan.json`.
-2. **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech-Engine)**, berjalan di laptop tanpa jatah. Pasang mesinnya beserta suara [花音](https://hub.aivis-project.com/aivm-models/a670e6b8-0852-45b2-8704-1bc9862f2fe6). Tsumii menyalakannya saat jatah ElevenLabs menipis dan mematikannya saat ditutup. Kalau mesinnya mati mendadak, dia menyalakannya lagi dan menunggu, supaya suaranya tidak berganti orang di tengah obrolan. Mesinnya butuh sekitar 30 detik untuk menyala; sapaan pertamanya memakai rekaman. Suara dan letaknya diatur lewat `suara_aivis` dan `aivis_exe`.
+2. **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech-Engine)**, berjalan di laptop tanpa jatah. Pasang mesinnya beserta suara [花音](https://hub.aivis-project.com/aivm-models/a670e6b8-0852-45b2-8704-1bc9862f2fe6). Tsumii menyalakannya saat jatah ElevenLabs menipis dan mematikannya saat ditutup. Kalau mesinnya mati mendadak, dia menyalakannya lagi dan menunggu, supaya suaranya tidak berganti orang di tengah obrolan. Mesinnya butuh sekitar 30 detik untuk menyala, atau lebih dari satu menit kalau RAM hampir penuh; sapaan pertamanya memakai rekaman, kalimat sesudahnya tampil dulu tanpa suara, dan dia memberi tahu begitu suaranya siap. Suara dan letaknya diatur lewat `suara_aivis` dan `aivis_exe`.
 3. **Microsoft Edge**, tanpa pemasangan.
 
 Kalau AivisSpeech butuh lebih dari 5 detik per kalimat, ia mungkin memakai grafis bawaan. Pilih kinerja tinggi untuk `run.exe` di Setelan Windows > Tampilan > Grafis.

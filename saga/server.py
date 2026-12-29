@@ -24,7 +24,7 @@ from .mesin import ikat_umur
 from .niat import Niat
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, pembuka, urai
 from .kabar import Kabar
-from .kendali import Kendali
+from .kendali import Kendali, volume
 from .laptop import Laptop
 from .suara import DIAM, SERUAN, Suara, baca_env, kalimat_jadi
 
@@ -77,6 +77,8 @@ class Tsumii:
         self.mau_nyanyi = None  # judul yang diminta dalam obrolan yang sedang berjalan
         self.baru_nyanyi = ""
         self.suara = Suara(setelan)
+        self.suara.saat_siap = self.suara_kembali
+        self.tanpa_suara = self.volume_dicek = False    # ada kalimat yang tampil tanpa suara; volume laptopnya sudah diperiksa
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
         self.pengamat.kenangan, self.pengamat.lelucon = self.diari.kenangan, self.akrab.lelucon
         if self.batin:
@@ -466,6 +468,35 @@ class Tsumii:
         if not self.tugas or self.tugas.done():
             await self.seru("bangun")
 
+    async def alasan_sunyi(self, mp3):
+        """Tambahan subtitle saat suaranya tidak akan terdengar, sekali saja, supaya dia tidak dikira rusak."""
+        if mp3 == DIAM:
+            if self.tanpa_suara:
+                return ""
+            self.tanpa_suara = True
+            return " (Suaraku masih disiapkan, tunggu sebentar.)"
+        if not mp3 or self.volume_dicek or not self.kendali:
+            return ""
+        self.volume_dicek = True
+        try:
+            v = await asyncio.wait_for(asyncio.to_thread(volume), .5)
+        except (OSError, asyncio.TimeoutError):
+            return ""
+        return f" (Volume laptopmu cuma {v}%, aku mungkin nggak kedengeran.)" if v < 15 else ""
+
+    async def suara_kembali(self):
+        """Mesin suaranya baru siap sesudah dia sempat bisu: beri tahu, asal tidak memotong apa pun."""
+        for _ in range(40):
+            if not self.tanpa_suara:
+                return
+            if not self.didengar and (not self.tugas or self.tugas.done()):
+                self.tanpa_suara = False
+                if pantau.lama_diam() < 180:
+                    await self.seru("siap")
+                return
+            await asyncio.sleep(.5)
+        self.tanpa_suara = False
+
     async def seru(self, apa, awalan=""):
         rekaman, tahap = self.suara.seruan.get(self.suara.sumber, {}), self.akrab.tahap
         pakai = [f"{apa}_kaku"] if tahap == 0 and f"{apa}_kaku" in SERUAN else [apa, f"{apa}_dekat"] if tahap >= 2 and f"{apa}_dekat" in SERUAN else [apa]
@@ -687,6 +718,7 @@ class Tsumii:
                 if pertama:
                     jeda = time.perf_counter() - t0
                     print(f"[jeda] {datetime.now():%H:%M:%S} mulai bicara setelah {jeda:.1f} dtk (Claude {tahap[0]:.1f}, suara {jeda - tahap[0]:.1f})")
+                k += await self.alasan_sunyi(mp3)
                 await self.siarkan({"jenis": "ucap" if pertama else "lanjut", "id": nomor,
                                     "ekspresi": ekspresi, "kalimat": k, "akhir": False,
                                     "asli": ucapan if ucapan != k else None,

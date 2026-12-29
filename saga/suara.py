@@ -38,6 +38,7 @@ SERUAN = {
     "bangun": [("ん……もう朝？　……べ、別に、待ってたわけじゃないから。", "Hm... udah pagi? ...B-bukannya aku nungguin kamu, ya.", "ngantuk"),
                ("あ、来たのね。……遅いじゃない。", "Oh, kamu datang. ...Lama banget.", "malu"),
                ("ふわぁ……急に起こさないでよ、もう。", "Hoaam... jangan bangunin aku mendadak, dong.", "ngantuk")],
+    "siap": [("あ、あー。……よし、声、出るようになったわ。", "Ah, aa. ...Oke, suaraku udah keluar.", "senyum")],
     "elus": [("ちょっ……な、なに撫でてるのよ。", "H-hei... ngapain ngelus-ngelus!", "malu"),
              ("べ、別に嬉しくなんかないから。", "B-bukannya aku senang, ya.", "malu"),
              ("も、もうちょっとだけなら……。", "K-kalau sebentar lagi sih... boleh.", "malu")],
@@ -139,6 +140,7 @@ class Suara:
         self.diperiksa = asyncio.Event()        # sumber suaranya sudah ditentukan
         self.sisa = None        # kredit ElevenLabs, None bila tidak diketahui
         self.aivis = Aivis(setelan.get("suara_aivis", ""), setelan.get("aivis_exe", ""))
+        self.saat_siap = None   # dipanggil begitu mesin cadangannya bisa bersuara
         self.cadangan = None    # tugas penyalaan mesin cadangan
         self.gumam = {}         # sumber suara: [(ucapan, subtitle, audio)]
         self.pendek = {}        # kalimat pendek -> audio Kanon: pembuka yang direkam, ditambah yang sempat terucap
@@ -194,6 +196,8 @@ class Suara:
             if await self.aivis.nyalakan():
                 print(f"[suara] mesin cadangan siap: AivisSpeech {self.aivis.nama}")
                 await self.rekam_semua("aivis")
+                if self.saat_siap:
+                    await self.saat_siap()
         except Exception as e:
             print(f"[suara] mesin cadangan gagal: {type(e).__name__}: {e}")
 
