@@ -201,6 +201,8 @@ Saringan ini berbasis daftar, jadi tidak sempurna. Tambahkan kata milikmu di `se
 
 `web/chibi.js` adalah gerak chibi yang sama, ditulis ulang untuk browser. Tidak perlu server maupun Claude: kalimatnya sudah direkam di `web/suara` (dibuat `alat/suara_web.py`, suara AivisSpeech 花音).
 
+`web/dunia.html?demo` membuka dunia 3D-nya tanpa aplikasi, tanpa server, dan tanpa Claude (`&lang=en` untuk bahasa Inggris). `web/dunia/demo.js` menggantikan server: dia menggambar lima rancangan di `web/dunia/contoh.json`, yang dikarang Claude saat pengujian, dan bicara lewat rekaman (`python -m alat.suara_web dunia`). Bisa dicoba di [web porto](https://radithia.netlify.app/id/projects/tsumii-desktop-companion/#world).
+
 ```js
 import { pasangChibi } from "./chibi.js";
 const tsumii = await pasangChibi({ dasar: "/tsumii/", bahasa: "id", pijakan: () => document.querySelectorAll(".kotak") });

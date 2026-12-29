@@ -24,9 +24,10 @@ const gl = new T.WebGLRenderer({ canvas: $("kanvas"), antialias: true, powerPref
 gl.setPixelRatio(min(1.5, devicePixelRatio)); skala.value = gl.getPixelRatio(); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.outputColorSpace = T.SRGBColorSpace;
 const adegan = new T.Scene(), kamera = new T.PerspectiveCamera(33, 1, .1, 160), d = new Laku(), tempat = new Tempat(adegan), tubuh = await buatTubuh();
 adegan.add(tubuh.akar, tubuh.bayang);
-function ukur() { gl.setSize(innerWidth, innerHeight, false); kamera.aspect = innerWidth / innerHeight; kamera.fov = innerWidth < innerHeight ? 42 : 33; kamera.updateProjectionMatrix(); layar.value.set(innerWidth, innerHeight); }
+function ukur() { gl.setSize(innerWidth, innerHeight, false); kamera.aspect = innerWidth / innerHeight; kamera.fov = innerWidth < innerHeight ? 42 : 33; if (param.has("demo") && innerWidth <= 1040) kamera.setViewOffset(innerWidth, innerHeight, 0, 62, innerWidth, innerHeight); else kamera.clearViewOffset(); kamera.updateProjectionMatrix(); layar.value.set(innerWidth, innerHeight); }
 addEventListener("resize", ukur); ukur();
-const jam = () => param.has("jam") ? Number(param.get("jam")) : new Date().getHours();
+let jamPaksa = param.has("jam") ? Number(param.get("jam")) : null, demo = null;
+const jam = () => jamPaksa ?? new Date().getHours(), sematan = param.has("demo") && window.parent !== window;        // sematan: di dalam halaman lain, yang harus tetap bisa digulir
 tempat.suasana(jam(), true);
 
 // --- kamera: mengikuti dengan santai, bisa diputar ------------------------
@@ -49,7 +50,7 @@ function gambarBalon(dt) {
   if (balon.teks && d.t > balon.sampai) { balon.teks = ""; $("balon").classList.remove("ada"); }
   if (!balon.teks) return;
   if (balon.n < balon.teks.length) { balon.n = min(balon.teks.length, balon.n + dt * 27); $("ucapan").textContent = balon.teks.slice(0, Math.ceil(balon.n)); }
-  const p = tubuh.puncak.project(kamera), b = $("balon"), l = b.offsetWidth, t = b.offsetHeight, x = jepit((p.x + 1) / 2 * innerWidth - l / 2, 10, innerWidth - l - 10), y = jepit((1 - p.y) / 2 * innerHeight - t - 12, 10, innerHeight - t - 90);
+  const p = tubuh.puncak.project(kamera), b = $("balon"), l = b.offsetWidth, t = b.offsetHeight, x = jepit((p.x + 1) / 2 * innerWidth - l / 2, 10, innerWidth - l - 10), y = jepit((1 - p.y) / 2 * innerHeight - t - 12, 10, ($("tombol")?.offsetTop ?? innerHeight - 80) - t - 10);
   b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
 }
 
@@ -147,7 +148,9 @@ K.addEventListener("pointerup", (e) => {
   }
   tekan = null; sepi = 0; void e;
 });
-K.addEventListener("wheel", (e) => { pandang.jauh = jepit(pandang.jauh * exp(e.deltaY * .0011), 5.5, 26); }, { passive: true });
+K.addEventListener("pointercancel", () => { clearInterval(tekan?.elus); tekan = null; });        // di layar sentuh, geseran tegak menjadi milik halamannya
+if (sematan) K.style.touchAction = "pan-y";
+if (!sematan) K.addEventListener("wheel", (e) => { pandang.jauh = jepit(pandang.jauh * exp(e.deltaY * .0011), 5.5, 26); }, { passive: true });
 $("teks").addEventListener("input", () => { if (!sadar() && d.t - ketik > 6 && !d.lelap) tubuh.muncul("?"); ketik = d.t; sepi = 0; if (d.pose === "ngambek" && Math.random() < .1) d.mulai("mengintip"); });
 let kataHilang = 0;
 $("kirim").addEventListener("submit", (e) => {
@@ -168,7 +171,7 @@ async function putar() {
     const k = antre.shift(); d.bicara = !k.lagu; if (k.jenis !== "gumam") raut(k.ekspresi ?? "netral", 5);
     if (k.bisu) k.audio = null;
     tulis(k.kalimat ?? k.teks ?? "", k.asli ?? ""); let bunyi = null;
-    if (k.audio && konteks.state === "running") try { bunyi = await konteks.decodeAudioData(Uint8Array.from(atob(k.audio), (c) => c.charCodeAt(0)).buffer); } catch (e) { console.warn("Audio dilewati", e); }
+    if (k.audio && konteks.state === "running") try { bunyi = await konteks.decodeAudioData(k.audio instanceof ArrayBuffer ? k.audio : Uint8Array.from(atob(k.audio), (c) => c.charCodeAt(0)).buffer); } catch (e) { console.warn("Audio dilewati", e); }
     if (giliran !== jalan) return;
     if (bunyi) { const s = sumber = konteks.createBufferSource(); s.buffer = bunyi; s.connect(analis); lagu = k.lagu ? { ...k.lagu, mulai: konteks.currentTime } : null; if (lagu) d.mulai("musik", bunyi.duration); await new Promise((ok) => { s.onended = ok; s.start(); }); lagu = null; }
     else { senandung = 1; await new Promise((ok) => { hentiBisu = ok; setTimeout(ok, 900 + (k.kalimat ?? "").length * 55); }); senandung = 0; }
@@ -210,13 +213,16 @@ function sambung() {
   ws = new WebSocket(`ws://${location.host}/ws`); ws.onopen = () => { kabari(""); hadir(); };
   ws.onmessage = (m) => terima(JSON.parse(m.data)); ws.onclose = () => { henti(); kabari("Tsumii sedang tidur atau terputus. Mencoba lagi…"); setTimeout(sambung, 2000); };
 }
-if (param.has("contoh")) kabari(""); else sambung();
+if (param.has("contoh")) kabari("");
+else if (param.has("demo")) { ws = demo = await (await import("./demo.js")).bukaDemo({ d, tempat, terima, tampilkan, cuaca, konteks, langit: (j) => { jamPaksa = j; }, sibuk: () => aktif || d.bicara, bahasa: param.get("lang") === "en" ? "en" : "id" }); kabari(""); }
+else sambung();
 
 // --- putaran ----------------------------------------------------------------
 let lalu = performance.now();
 const tenang = matchMedia("(prefers-reduced-motion: reduce)").matches;        // garisnya digambar ulang beberapa kali sedetik, seperti gambar tangan yang hidup
-function maju(dt) { d.langkah(dt); for (const x of d.siap.splice(0)) if (x === "jadi") selesaiMembangun(d.benda); else if (x === "mulai" && d.kegiatan === "tengok") { d.gerak = null; tubuh.muncul(Math.random() < .5 ? "?" : "…"); } mulut(dt); rasakan(dt); membangun(dt); tubuh.langkah(d, dt, kamera.position); tempat.tinggiKepala = tubuh.puncak.y - .46; tempat.langkah(dt, d, kamera.position); if (d.pose === "ayun") { tempat.sudutAyun = tubuh.n.ayun; mengayun(); } ikuti(dt); tempat.singkirkan(kamera.position, d); }
+function maju(dt) { d.langkah(dt); demo?.langkah(dt); for (const x of d.siap.splice(0)) if (x === "jadi") selesaiMembangun(d.benda); else if (x === "mulai" && d.kegiatan === "tengok") { d.gerak = null; tubuh.muncul(Math.random() < .5 ? "?" : "…"); } mulut(dt); rasakan(dt); membangun(dt); tubuh.langkah(d, dt, kamera.position); tempat.tinggiKepala = tubuh.puncak.y - .46; tempat.langkah(dt, d, kamera.position); if (d.pose === "ayun") { tempat.sudutAyun = tubuh.n.ayun; mengayun(); } ikuti(dt); tempat.singkirkan(kamera.position, d); }
 function mengayun() { const a = tubuh.n.ayun ?? 0; tubuh.akar.position.set(d.x, 3.85 - 3.5 * cos(a) - .0, d.z - 3.5 * sin(a)); tubuh.akar.rotation.x = a; }
-function bingkai(ms) { const dt = min(.1, (ms - lalu) / 1000); lalu = ms; tubuh.akar.rotation.x = 0; for (let s = dt; s > 0; s -= .034) maju(min(s, .034)); gambarBalon(dt); if (!tenang) { detak.value = Math.floor(ms / 260) % 4 * .55; kocok.value = Math.floor(ms / 150) % 6; } gl.render(adegan, kamera); if (!param.has("diam")) requestAnimationFrame(bingkai); }
-requestAnimationFrame(bingkai);
+function bingkai(ms) { const dt = min(.1, (ms - lalu) / 1000); lalu = ms; tubuh.akar.rotation.x = 0; for (let s = dt; s > 0; s -= .034) maju(min(s, .034)); gambarBalon(dt); if (!tenang) { detak.value = Math.floor(ms / 260) % 4 * .55; kocok.value = Math.floor(ms / 150) % 6; } gl.render(adegan, kamera); jalannya = !param.has("diam") && tampak ? requestAnimationFrame(bingkai) : 0; }
+let tampak = true, jalannya = requestAnimationFrame(bingkai);
+if (sematan) new IntersectionObserver(([e]) => { tampak = e.isIntersecting; if (tampak && !jalannya) { lalu = performance.now(); jalannya = requestAnimationFrame(bingkai); } }).observe(K);       // digulir pergi: dunianya berhenti, tidak menghabiskan baterai
 window.__dunia = { d, tubuh, tempat, pandang, maju, terima, raut, dicolek, cuaca, tulis, terimaBangunan, gambar: () => { gambarBalon(.5); gl.render(adegan, kamera); }, kamera, waktu, gl };

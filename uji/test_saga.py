@@ -3519,5 +3519,29 @@ class KembarUji(unittest.TestCase):
         self.assertEqual(len(terlihat), 14, terlihat)
 
 
+class DemoDuniaUji(unittest.TestCase):
+    """Dunia di halaman web berjalan tanpa server, jadi semua bahannya harus sudah lengkap dan benar."""
+
+    def test_rancangan_contohnya_lolos_pemeriksaan_yang_sama(self):
+        for c in json.loads((AKAR / "web/dunia/contoh.json").read_text("utf-8")):
+            r = bangunan.periksa(json.loads(json.dumps(c["rancangan"])))
+            self.assertEqual(len(r["bagian"]), len(c["rancangan"]["bagian"]), c["kata"])
+            self.assertEqual(r["pakai"]["cara"], c["rancangan"]["pakai"]["cara"], c["kata"])
+            self.assertIn(c["dekat"], (None, *bangunan.TEMPAT))
+
+    def test_semua_ucapannya_punya_rekaman_dan_dua_terjemahan(self):
+        web, ada = AKAR / "web", set()
+        raut = json.loads((web / "ekspresi.json").read_text("utf-8"))
+        for nama in ("suara", "dunia"):
+            for k in json.loads((web / f"suara/{nama}.json").read_text("utf-8"))["kalimat"]:
+                ada.add(k["apa"])
+                self.assertTrue(k["ja"] and k["id"] and k["en"])
+                self.assertIn(k["raut"], raut)
+                self.assertGreater((web / "suara" / k["berkas"]).stat().st_size, 3000)
+        demo = (web / "dunia/demo.js").read_text("utf-8")
+        self.assertLessEqual(set(re.findall(r'ucap\("(\w+)"', demo)) | {"elus", "goda"}, ada)
+        self.assertLessEqual({c["kata"] for c in json.loads((web / "dunia/contoh.json").read_text("utf-8"))}, ada)
+
+
 if __name__ == "__main__":
     unittest.main()
