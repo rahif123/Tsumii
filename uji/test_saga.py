@@ -1,9 +1,11 @@
 import asyncio
+import atexit
 from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -26,17 +28,23 @@ from saga.niat import Niat
 from saga.server import AKAR, Tsumii, baca_setelan
 from saga.akrab import Akrab
 from saga.batin import Batin, Perenung
-from saga import belajar, kamar, otak, peka, rutin, sahabat
+from saga import bangunan, batin, belajar, dunia, kamar, otak, peka, rutin, sahabat
 from saga.kenangan import Kenangan
 from saga.suara import SERUAN, Suara, kalimat_jadi
+from saga.badan import RUMPUN
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
 
 os.environ["SAGA_KABAR"] = str(Path(tempfile.gettempdir()) / f"tsumii-kabar-uji-{os.getpid()}.json")
 os.environ["SAGA_AKRAB"] = str(Path(tempfile.gettempdir()) / f"tsumii-akrab-uji-{os.getpid()}.json")       # jangan menyentuh milik pengguna
+for _nama in ("INGATAN", "HARIAN", "DIARI"):
+    os.environ[f"SAGA_{_nama}"] = str(Path(tempfile.gettempdir()) / f"tsumii-{_nama.lower()}-uji-{os.getpid()}.json")
+Path(os.environ["SAGA_INGATAN"]).write_text('{"obrolan": ["Dia: halo"]}', "utf-8")       # sudah pernah mengobrol, jadi tidak canggung lagi
+atexit.register(lambda: [Path(v).unlink(missing_ok=True) for k, v in os.environ.items() if k.startswith("SAGA_") and f"-uji-{os.getpid()}" in v])
 os.environ["SAGA_BATIN"] = str(Path(tempfile.gettempdir()) / f"tsumii-batin-uji-{os.getpid()}.json")
 os.environ["SAGA_KENANGAN"] = str(Path(tempfile.gettempdir()) / f"tsumii-kenangan-uji-{os.getpid()}.json")
+os.environ["SAGA_BANGUNAN"] = str(Path(tempfile.gettempdir()) / f"tsumii-bangunan-uji-{os.getpid()}.json")
 os.environ["SAGA_SAHABAT"] = str(Path(tempfile.gettempdir()) / f"tsumii-sahabat-uji-{os.getpid()}.json")
 os.environ["SAGA_BELAJAR"] = str(Path(tempfile.gettempdir()) / f"tsumii-belajar-uji-{os.getpid()}.json")
 server.volume = lambda: 50       # uji tidak boleh bergantung pada volume laptop
@@ -252,7 +260,7 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.sumber, "elevenlabs")
         self.assertEqual(await s.ucapkan("ばか。", "kesal"), b"aivis")
         self.assertEqual(s.sumber, "aivis")
-        self.assertEqual(await s.ucapkan("Dasar.", "kesal"), b"edge")      # Aivis hanya bisa bahasa Jepang
+        self.assertEqual(await s.ucapkan("Aku tidak peduli, tau.", "kesal"), b"")      # Kanon hanya bisa bahasa Jepang: diam, bukan orang lain
         s.libur_sampai = 0
         self.assertEqual(s.sumber, "elevenlabs")                            # jatah terisi: kembali ke suara utama
 
@@ -279,6 +287,33 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         s.aivis.ucapkan, s.aivis.nyalakan, s._edge, s.rekam_semua = ucapkan, nyalakan, edge, rekam
         self.assertEqual(await asyncio.gather(s.ucapkan("ばか。"), s.ucapkan("もう。")), [b"kanon"] * 2)
         self.assertEqual(dipakai[0], 7)
+
+    async def test_selama_kanon_ada_tidak_pernah_orang_lain(self):
+        s, dibaca = Suara({**baca_setelan(), "suara_elevenlabs": ""}), []
+
+        async def kanon(teks, _):
+            dibaca.append(teks)
+            return b"kanon"
+
+        async def edge(_):
+            self.fail("suaranya berganti orang")
+
+        async def rekam(sumber):
+            pass
+
+        async def gagal():
+            s.aivis.gaya = None
+            return False
+        s.aivis.gaya, s.aivis.ucapkan, s.aivis.nyalakan, s._edge, s.rekam_semua = 7, kanon, gagal, edge, rekam
+        for teks, hasil in (("なによ。", b"kanon"), ("OK。", b"kanon"), ("Hmph.", b"kanon"), ("Tsumii!", b"kanon"), ("Hmph、知らない。", b"kanon"),
+                            ("……。", b""), ("B-bukan karena kamu, ya!", b"")):
+            self.assertEqual(await s.ucapkan(teks), hasil, teks)
+        self.assertEqual(dibaca, ["なによ。", "オーケー。", "ふん.", "Tsumii!", "ふん、知らない。"])
+        s.aivis.gaya, s.gumam["aivis"] = None, [("ん", "Hm", b"g")]             # mesinnya mati dan tidak mau menyala lagi
+        with mock.patch("saga.suara.TUNGGU", .2):
+            for _ in range(3):
+                self.assertEqual(await s.ucapkan("ばかみたいな話ね。"), b"")
+                await asyncio.sleep(0)
 
     async def test_satu_jawaban_tidak_pernah_dua_suara(self):
         s = Suara({**baca_setelan(), "suara_elevenlabs": ""})
@@ -3102,6 +3137,308 @@ class AkrabUji(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(t.status()["akrab"], 3)
         t.turuti("[senyum] いいよ。 || Oke.\n@panggilan Bos | ボス\n@lelucon dia mengira kopi itu sup", "Dia berkata: panggil aku bos")
         self.assertEqual((self.a.d["panggilan"]["nama"], len(self.a.d["lelucon"])), ("Bos", 1))
+
+
+class DuniaUji(unittest.IsolatedAsyncioTestCase):
+    """Dunia 3D-nya: badannya di halaman, pikirannya di server."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        nama = ("INGATAN", "HARIAN", "AKRAB", "KENANGAN", "BATIN", "BELAJAR", "SAHABAT", "DIARI", "KABAR", "BANGUNAN")
+        tempel = mock.patch.dict(os.environ, {f"SAGA_{n}": str(Path(folder.name) / f"{n}.json") for n in nama})
+        tempel.start()
+        self.addCleanup(tempel.stop)
+        self.s = server.Tsumii(json.loads((server.AKAR / "setelan.contoh.json").read_text("utf-8")) | {"kabar": False, "kendali": False, "peka_laptop": False})
+
+    class Ws:
+        def __init__(self):
+            self.isi = []
+
+        async def send_json(self, d):
+            self.isi.append(d)
+
+        def jenis(self):
+            return [d["jenis"] for d in self.isi]
+
+    async def test_hanya_ada_di_satu_tempat(self):
+        desktop, dunia = self.Ws(), self.Ws()
+        self.s.klien = {desktop, dunia}
+        self.s.mulai_bicara = mock.Mock(return_value=True)
+        await self.s.di_dunia(dunia, True)
+        self.assertTrue(desktop.isi[-1]["di_dunia"])
+        self.assertIn("masuk ke duniamu", self.s.mulai_bicara.call_args[0][0])
+        desktop.isi.clear(), dunia.isi.clear()
+        await self.s.siarkan({"jenis": "ucap", "kalimat": "x"})
+        self.assertEqual((desktop.jenis(), dunia.jenis()), ([], ["ucap"]))
+        await self.s.di_dunia(desktop, False)                   # bukan halaman dunianya yang tertutup
+        self.assertTrue(self.s.dunia.buka)
+        await self.s.di_dunia(dunia, False)
+        self.assertFalse(desktop.isi[-1]["di_dunia"])
+        desktop.isi.clear()
+        await self.s.siarkan({"jenis": "ucap", "kalimat": "x"})
+        self.assertEqual(desktop.jenis(), ["ucap"])
+
+    async def test_badannya_bergerak_sebelum_bicara(self):
+        ws = self.Ws()
+        self.s.klien = {ws}
+        self.s.dunia.masuk(ws)
+        self.s.dunia.lapor({"laku": "kolam", "di": "kolam ikan", "hujan": True, "pose": "jongkok"})
+        lihat = []
+
+        async def pikir(pesan, mengalir=None, **_):
+            lihat.append(pesan)
+            for t in ("@ger", "@gerak dekati, terbang, mi", "@gerak dekati, terbang, miring\n[kesal] な", "@gerak dekati, terbang, miring\n[kesal] なによ。 || Apa sih."):
+                mengalir(t)
+                await asyncio.sleep(0)
+
+        async def ucapkan(*_):
+            return b"mp3"
+        self.s.otak.pikir, self.s.suara.ucapkan, self.s.suara.siapkan = pikir, ucapkan, lambda: None
+        await self.s.bicara("Dia berkata: sini dong", bergumam=True)
+        self.assertEqual([d["aksi"] for d in ws.isi if d["jenis"] == "gerak"], [["dekati", "miring"]])
+        self.assertLess(ws.jenis().index("gerak"), ws.jenis().index("ucap"))
+        ucap = next(d for d in ws.isi if d["jenis"] == "ucap")
+        self.assertEqual((ucap["kalimat"], ucap["ekspresi"]), ("Apa sih.", "kesal"))
+        for x in ("berjongkok melihat ikan", "hujan", "kolam ikan"):
+            self.assertIn(x, lihat[0])
+        self.s.dunia.keluar(ws)
+        await self.s.bicara("Dia berkata: sini dong", bergumam=True)
+        self.assertNotIn("<dunia>", lihat[1])
+
+    def test_kapan_dia_berkomentar(self):
+        jam = [0.0]
+        d = dunia.Dunia(jam=lambda: jam[0], acak=random.Random(1))
+        self.assertFalse(d.boleh("masuk"))                      # dunianya belum dibuka
+        d.masuk(self)
+        self.assertTrue(d.boleh("pelangi"))
+        d.berkomentar()
+        self.assertFalse(d.boleh("pelangi"))                    # baru saja bicara
+        self.assertTrue(d.boleh("ketahuan"))                    # yang ini tidak bisa menunggu
+        self.assertFalse(d.boleh("rm -rf"))
+        jam[0] += 200
+        self.assertTrue(d.iseng(5))
+        self.assertFalse(d.iseng(500))                          # penggunanya sedang pergi
+        d.tidur = True
+        self.assertFalse(d.iseng(5))
+        for _ in range(d.SEJAM):
+            d.berkomentar()
+        self.assertFalse(d.boleh("ketahuan"))                   # jatah sejamnya habis
+
+    def test_perintah_dan_ajakan_masuk(self):
+        self.assertEqual(dunia.pilih_gerak("Lompat, putar -> !, hapus berkas, lambai, angguk"), ["lompat", "putar", "!", "lambai"])
+        for x in ("masuk ke duniamu dong", "buka dunia kamu", "aku mau liat dunianya", "ajak aku ke dunia tsumii"):
+            self.assertTrue(dunia.MASUK.search(x), x)
+        for x in ("buka chrome", "berita dunia hari ini apa", "duniaku lagi berat banget"):
+            self.assertFalse(dunia.MASUK.search(x), x)
+        self.assertEqual(server.tanpa_perintah("@gerak miring\n[netral] あれ。 || Eh."), "[netral] あれ。 || Eh.")
+
+    def test_yang_dilakukannya_di_sana_dialami(self):
+        d = self.s.dunia
+        d.masuk(self)
+        for laku, pose, tidur, harap in (("ayunan", "ayun", False, "main ayunan"), ("tidur", "rebah", True, "tidur"), ("jalan", "lari", False, "berlari"), ("buku", "jalan", False, "jalan-jalan"), ("kolam", "jongkok", False, "melihat ikan di kolam"), ("ngambek", "ngambek", False, "berdiri santai")):
+            d.lapor({"laku": laku, "pose": pose, "tidur": tidur})
+            self.s.batin.lapor_badan(d.badan(), bentuk="dunia", tidur=d.tidur)
+            self.assertIn(f"kamu di duniamu sendiri sedang {harap}", self.s.batin.cermin())
+        self.assertLessEqual(set(dunia.KE_BADAN.values()), set(batin.BADAN))
+
+    def test_nama_gerakan_sama_dengan_di_halamannya(self):
+        js = (server.AKAR / "web" / "dunia" / "laku.js").read_text("utf-8")
+        gerak = set(re.findall(r'"(\w+)"', re.search(r"GERAK = \[(.+?)\]", js, re.S)[1]))
+        kegiatan = set(re.findall(r"(\w+): \[(?:\"|null)", js))
+        self.assertLessEqual(set(dunia.GERAK) - {"dekati", "menjauh"}, gerak)
+        self.assertLessEqual(set(dunia.LAKU) - {"tidur"}, kegiatan)
+
+    @unittest.skipUnless(shutil.which("node"), "butuh Node.js")
+    def test_sembilan_puluh_menit_di_dunianya(self):
+        """Tidak pernah tersangkut, menembus benda, atau jatuh dari pulaunya, dan semua kegiatannya sampai di tempatnya."""
+        for benih in (1, 2):
+            h = json.loads(subprocess.run(["node", str(server.AKAR / "uji" / "dunia.mjs"), str(benih)], capture_output=True, text=True, encoding="utf-8", timeout=90, check=True).stdout)
+            self.assertEqual([h[k] for k in ("menembus", "keluar", "macet", "rusak")], [0, 0, 0, 0])
+            self.assertLessEqual(h["loncat_jauh"], 3)
+            self.assertGreaterEqual(len(h["dicapai"]), 11)
+            self.assertTrue(h["gerak"])                         # semua gerakannya dikenal
+
+    @unittest.skipUnless(shutil.which("node"), "butuh Node.js")
+    def test_membangun_berjam_jam(self):
+        """Sepuluh bangunan: tidak bertumpuk, semuanya selesai digambar dan dipakai, dan dia tidak tersangkut di antaranya."""
+        for benih in (1, 2):
+            h = json.loads(subprocess.run(["node", str(server.AKAR / "uji" / "bangunan.mjs"), str(benih)], capture_output=True, text=True, encoding="utf-8", timeout=90, check=True).stdout)
+            self.assertEqual([h[k] for k in ("bertumpuk", "menembus", "keluar", "macet", "rusak", "melayang", "tertahan")], [0] * 7)
+            self.assertGreaterEqual(h["ditempatkan"], 9)
+            self.assertEqual(h["selesai"], h["ditempatkan"])
+            self.assertLessEqual(h["loncat_jauh"], 3)
+            self.assertLessEqual({"bercermin", "duduk"}, set(h["dipakai"]))
+
+    @unittest.skipUnless(shutil.which("node"), "butuh Node.js")
+    def test_rambutnya_lentur_tapi_waras(self):
+        """Dikocok pada 12 sampai 144 bingkai per detik: tidak meledak, tidak molor, tidak menembus baju, lalu tenang lagi."""
+        h = json.loads(subprocess.run(["node", str(server.AKAR / "uji" / "rambut.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)
+        self.assertEqual(h["rusak"], 0)
+        self.assertLess(h["menembus"], 1e-6)
+        self.assertLess(h["molor"], .25)
+        self.assertGreater(h["ayunan"], .4)                     # benar-benar mengayun
+        self.assertLess(h["goyang_diam"], .15)                  # saat diam hanya tertiup angin
+        self.assertLess(h["sisa"], .15)
+        self.assertLess(h["lompat"], .05)                       # berpindah tempat tidak menyeret rambutnya
+
+
+BANGKU = {"aksi": "buat", "nama": "Bangku Gengsi", "alasan": "Aku capek berdiri.", "dekat": "kolam", "pakai": {"cara": "duduk", "di": [0, .7, 0]}, "bagian": [
+    {"bentuk": "kotak", "di": [-.8, 0, 0], "ukuran": [.2, .6, .7], "warna": "coklat", "ulang": {"n": 2, "geser": [1.6, 0, 0]}}, {"bentuk": "kotak", "di": [0, .6, 0], "ukuran": [2, .12, .9], "warna": "coklat"},
+    {"bentuk": "bunga", "di": [1.3, 0, .3], "ukuran": [.4, .8], "warna": ["jambu", "putih"], "ulang": {"n": 3, "sebar": [.2, .2]}}]}
+
+
+class BangunanUji(unittest.IsolatedAsyncioTestCase):
+    """Dia membangun dunianya sendiri."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.berkas = Path(folder.name) / "bangunan.json"
+        self.jam = [datetime(2026, 12, 29, 15, 0)]
+        self.b = bangunan.Bangunan(self.berkas, jam=lambda: self.jam[0])
+
+    def buat(self, **ubah):
+        return self.b.cerna(json.dumps(BANGKU | ubah))[1]
+
+    def test_rancangan_menjadi_benda(self):
+        aksi, x = self.b.cerna("Ini dia:\n```json\n" + json.dumps(BANGKU) + "\n```")
+        self.assertEqual((aksi, x["nama"], x["dekat"], x["maju"], x["x"]), ("buat", "bangku gengsi", "kolam", 0, None))
+        r = x["rancangan"]
+        self.assertEqual(r["pakai"]["cara"], "duduk")
+        self.assertAlmostEqual(r["pakai"]["di"][1], .72, 2)              # tepat di atas dudukannya
+        self.assertEqual(bangunan.Bangunan(self.berkas).d["benda"], self.b.d["benda"])
+
+    def test_rancangan_rusak_atau_jahil(self):
+        for teks in ("", "maaf, tidak bisa", "{", "[1,2]", "{}", '{"aksi":"buat","nama":"x","bagian":"rm -rf"}', '{"aksi":"bongkar","id":99}', json.dumps(BANGKU | {"nama": ""}),
+                     json.dumps(BANGKU | {"bagian": [{"bentuk": "script", "di": [0, 0, 0], "ukuran": [1, 1, 1]}] * 9})):
+            with self.assertRaises(bangunan.Salah):
+                self.b.cerna(teks)
+        x = self.buat(nama="<img src=x onerror=alert(1)>", alasan="kata sandi 1234", bagian=[
+            {"bentuk": "kotak", "di": [1e99, "a", None], "ukuran": [1e9, -5, float("inf")], "warna": "javascript:", "putar": [9e9, 0, 0], "ulang": {"n": 99999, "sebar": 1}, "onclick": "x"},
+            {"bentuk": "kotak", "di": [0, 0, 0], "ukuran": [True, 1, 1], "warna": ["merah"] * 99}, {"bentuk": "bola", "di": [0, 0, 0], "ukuran": [1]}])
+        self.assertNotRegex(x["nama"], r"[<>]")
+        self.assertEqual(x["alasan"], "")
+        r = x["rancangan"]
+        self.assertLessEqual(set().union(*(b for b in r["bagian"])), {"bentuk", "di", "ke", "ukuran", "warna", "putar", "gerak", "nyala", "oval", "ulang"})
+        self.assertLessEqual(r["jari"], bangunan.JARI + .02)
+        self.assertLessEqual(r["tinggi"], bangunan.TINGGI + .02)
+        self.assertLessEqual(sum(b.get("ulang", {}).get("n", 1) for b in r["bagian"]), bangunan.POTONGAN)
+        self.assertTrue(all(w in bangunan.WARNA for b in r["bagian"] for w in b["warna"]))
+        json.dumps(r, allow_nan=False)
+
+    def test_yang_melayang_dikembalikan(self):
+        lepas = {"bentuk": "bola", "di": [0, 2.5, 0], "ukuran": [.5], "warna": "merah"}
+        with self.assertRaisesRegex(bangunan.Salah, "melayang.*ke-4"):
+            self.buat(bagian=[*BANGKU["bagian"], lepas])
+        self.assertEqual(self.b.d["benda"], [])
+        self.assertEqual(len(self.b.cerna(json.dumps(BANGKU | {"bagian": [*BANGKU["bagian"], lepas]}), longgar=True)[1]["rancangan"]["bagian"]), 3)
+        self.assertEqual(len(self.buat(bagian=[*BANGKU["bagian"], lepas | {"gerak": "apung"}])["rancangan"]["bagian"]), 4)         # yang memang mengapung boleh
+
+    def test_kapan_dia_ingin(self):
+        diri = {"penasaran": 50, "jahil": 50}
+        self.assertFalse(self.b.perlu())
+        self.b.semenit(diri)
+        self.assertTrue(self.b.perlu())
+        self.assertFalse(self.b.perlu(mandiri=False))           # inisiatifnya dijeda
+        self.assertEqual(self.b.mulai(), "")
+        self.assertFalse(self.b.perlu())
+        cepat, lambat = bangunan.Bangunan(self.berkas), bangunan.Bangunan(self.berkas)
+        cepat.semenit({"penasaran": 95, "jahil": 90}), lambat.semenit({"penasaran": 5, "jahil": 20})
+        self.assertGreater(cepat.d["hasrat"], lambat.d["hasrat"])
+        for _ in range(self.b.SEHARI - 1):
+            self.b.d["hasrat"] = 20.
+            self.assertTrue(self.b.perlu())
+            self.b.mulai()
+        self.b.d["hasrat"] = 20.
+        self.assertFalse(self.b.perlu())                        # jatah hari ini habis
+        self.assertTrue(self.b.minta("taman bunga"))
+        self.assertTrue(self.b.perlu(mandiri=False))            # yang diminta tetap dikerjakan
+        self.assertEqual(self.b.mulai(), "taman bunga")
+        self.assertIn('mengusulkan: "taman bunga"', self.b.bahan(None, "taman bunga"))
+        self.jam[0] += timedelta(days=1)
+        self.assertTrue(self.b.perlu())
+        self.buat()
+        self.assertFalse(self.b.perlu())                        # satu per satu: yang ini belum selesai digambar
+
+    def test_mengganti_membongkar_dan_penuh(self):
+        x = self.buat()
+        self.b.tempatkan({"id": x["id"], "x": 3, "z": 1, "arah": .5})
+        self.b.tempatkan({"id": x["id"], "x": 9, "z": 9, "arah": .5})           # sekali saja
+        self.assertEqual((x["x"], x["z"]), (3, 1))
+        self.assertIsNone(self.b.maju({"id": x["id"], "maju": .5}))
+        self.assertIsNone(self.b.maju({"id": x["id"], "maju": .2}))
+        self.assertIn("Yang belum selesai kamu gambar: bangku gengsi", self.b.untuk_otak())
+        self.assertIs(self.b.maju({"id": x["id"], "maju": 1}), x)
+        self.assertIsNone(self.b.maju({"id": x["id"], "maju": 1}))
+        aksi, y = self.b.cerna(json.dumps(BANGKU | {"aksi": "ganti", "id": x["id"], "nama": "bangku manis"}))
+        self.assertEqual((aksi, y["id"], y["versi"], y["maju"], y["x"], len(self.b.d["benda"])), ("ganti", x["id"], 2, 0, 3, 1))
+        self.assertIs(self.b.bernama("bangku itu"), y)
+        self.assertIsNone(self.b.bernama("tenda"))              # benda asli dunianya bukan miliknya untuk dibongkar
+        while not self.b.penuh:
+            self.buat()
+        with self.assertRaisesRegex(bangunan.Salah, "penuh"):
+            self.buat()
+        self.assertIn("sudah penuh", self.b.bahan())
+        self.assertEqual(self.b.cerna(json.dumps({"aksi": "bongkar", "id": y["id"], "alasan": "Bosan."}))[0], "bongkar")
+        self.assertIsNone(self.b.cari(y["id"]))
+        z = self.buat()
+        self.b.tidak_muat(z["id"])
+        self.assertTrue(self.b.penuh and self.b.cari(z["id"]) is None)
+
+    async def test_alurnya_di_server(self):
+        with mock.patch.dict(os.environ, {f"SAGA_{n}": str(self.berkas.with_name(f"{n}.json")) for n in ("INGATAN", "HARIAN", "AKRAB", "KENANGAN", "BATIN", "BELAJAR", "SAHABAT", "DIARI", "KABAR", "BANGUNAN")}):
+            s = server.Tsumii(json.loads((server.AKAR / "setelan.contoh.json").read_text("utf-8")) | {"kabar": False, "kendali": False, "peka_laptop": False})
+        ws, pesan = DuniaUji.Ws(), []
+        s.klien, s.mulai_bicara = {ws}, mock.Mock(return_value=True)
+        jawab = iter(["bukan json", json.dumps(BANGKU)])
+
+        async def pikir(otak, isi, mengalir=None, **_):
+            pesan.append(isi)
+            mengalir(next(jawab))
+        self.assertEqual(s.turuti("@bangun menara", "<kejadian>Kamu ingin menara.</kejadian>"), "")
+        self.assertIn("begitu dunianya dibuka", s.turuti("@bangun bangku", "bikin bangku dong"))
+        s.periksa_bangunan()
+        self.assertIsNone(s.merancang)                          # dunianya belum dibuka
+        await s.di_dunia(ws, True)
+        with mock.patch.object(bangunan.Perancang, "pikir", pikir):
+            s.periksa_bangunan()
+            await s.merancang
+        self.assertIn('mengusulkan: "bangku"', pesan[0])
+        self.assertIn("belum bisa dipakai", pesan[1])
+        x = [d for d in ws.isi if d["jenis"] == "bangunan"][-1]["benda"][0]
+        self.assertIn("Kamu mulai menggambar bangku gengsi", s.mulai_bicara.call_args[0][0])
+        s.bangunan.tempatkan({"id": x["id"], "x": 1, "z": 1, "arah": 0})
+        s.bangunan_maju({"id": x["id"], "maju": 1})
+        self.assertIn("selesai menggambar bangku gengsi", s.mulai_bicara.call_args[0][0])
+        self.assertIn("selesai membuat bangku gengsi", str(s.batin.d["jejak"]))
+        self.assertEqual(s.batin.rasa, "senang")
+        self.assertEqual(dunia.pilih_gerak("lompat, bangku gengsi, tenda", s.bangunan), ["lompat", f"b{x['id']}", "tenda"])
+        s.dunia.lapor({"laku": "buatan", "benda": x["id"]})
+        self.assertIn("menikmati buatanmu sendiri: bangku gengsi", s.dunia.untuk_otak(12))
+        self.assertIn("dihapus dari dunianya", s.turuti("@bongkar bangku", "hapus bangkunya"))
+        await asyncio.sleep(0)
+        self.assertEqual(ws.isi[-1], {"jenis": "bangunan", "benda": []})
+
+    def test_raut_mukanya_ada_di_semua_badannya(self):
+        web = server.AKAR / "web"
+        rumpun = dict(re.findall(r'(\w+): "(\w+)"', re.search(r"const RUMPUN = \{(.+?)\}", (web / "chibi.js").read_text("utf-8"))[1]))
+        self.assertEqual(rumpun, RUMPUN)
+        self.assertEqual(set(EKSPRESI) - set(RUMPUN), set(RUMPUN.values()) | {"malu", "tertawa", "ngantuk"})
+        tubuh, dunia_js = ((web / "dunia" / n).read_text("utf-8") for n in ("tubuh.js", "dunia.js"))
+        raut = set(re.findall(r"(\w+): \{ (?:k|mata):", re.search(r"(?s)const RAUT = \{(.+?)\n\};", tubuh)[1])) - {"kiri", "kanan"}
+        self.assertLessEqual(set(EKSPRESI), raut)
+        self.assertEqual(set(re.findall(r"(\w+): \(t?\) =>", tubuh)), set(RUMPUN))
+        for nama in ("MUKA", "SISA"):
+            isi = re.search(rf"(?s)const {nama} = \{{(.+?)\}};", dunia_js)[1]
+            self.assertLessEqual(set(re.findall(r'"(\w+)"', isi)), raut)
+        self.assertEqual(urai("[jahil] ふふ、見つけた。"), ("jahil", "ふふ、見つけた。"))
+
+    def test_bentuknya_sama_dengan_di_halamannya(self):
+        js = (server.AKAR / "web" / "dunia" / "buatan.js").read_text("utf-8")
+        self.assertEqual(set(re.findall(r"(?m)^  (\w+): \(\[", js)) | {"batang", "cermin"}, set(bangunan.BENTUK))
+        self.assertEqual(set(re.findall(r"(\w+): 0x", re.search(r"WARNA = \{(.+?)\}", js)[1])), set(bangunan.WARNA))
+        laku = (server.AKAR / "web" / "dunia" / "laku.js").read_text("utf-8")
+        self.assertEqual(set(re.findall(r"(\w+): \"", re.search(r"CARA = \{(.+?)\}", laku)[1])), set(bangunan.CARA))
+        self.assertEqual(set(re.findall(r"(?m)^  (\w+): +\{ x:", laku)), set(bangunan.TEMPAT))
 
 
 class KembarUji(unittest.TestCase):

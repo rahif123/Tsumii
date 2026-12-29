@@ -21,8 +21,8 @@ from .otak import Otak
 from .rutin import BEBAS, KEGIATAN, pilih, waktu
 
 # rasa: raut mukanya selagi diam
-RASA = {"tenang": "netral", "senang": "senyum", "semangat": "senyum", "penasaran": "netral", "bosan": "netral", "kesal": "kesal", "malu": "malu",
-        "khawatir": "khawatir", "murung": "khawatir", "ngantuk": "ngantuk"}
+RASA = {"tenang": "netral", "senang": "senyum", "semangat": "senyum", "penasaran": "penasaran", "bosan": "bosan", "kesal": "kesal", "malu": "malu",
+        "khawatir": "khawatir", "murung": "sedih", "ngantuk": "ngantuk"}
 NASIHAT = re.compile(r"istirahat|\btidur|\bmata(?:mu)?\b|\bmakan|\bminum|\bcapek|larut|begadang", re.I)
 LABEL = re.compile(r"[\s*-]*(RASA|KEGIATAN|PENDIRIAN|PIKIRAN|CARI|LEPAS|KENANGAN|LANJUTAN)[\s*]*:[\s*]*(.*)")
 RENUNGAN = """Kamu adalah pikiran {karakter}, gadis virtual tsundere yang tinggal di laptop seorang pengguna sebagai temannya. Ini saat tidak ada yang
@@ -63,11 +63,14 @@ AKIBAT = {"diajak bicara": {"sosial": -3, "penasaran": 2, "energi": -.4}, "tidak
 BADAN = {"tidur": ("tidur", {"energi": 1.6, "sosial": .1}), "rebah": ("rebahan", {"energi": .7, "sosial": .25}), "meja": ("bersandar di meja kecilmu", {"energi": .5, "sosial": .25}),
          "buku": ("membaca buku", {"energi": -.05, "penasaran": -.8, "sosial": .2}), "teh": ("minum teh", {"energi": .6, "sosial": .3}), "musik": ("mendengarkan musik", {"energi": .3, "jahil": .4, "sosial": .2}),
          "boneka": ("bermain dengan boneka kucingmu", {"jahil": .5, "sosial": .2}), "jalan": ("jalan-jalan", {}), "lari": ("berlari", {"energi": -.4}), "intip": ("bersembunyi sambil mengintip", {"jahil": .4}),
+         "kolam": ("melihat ikan di kolam", {"energi": .2, "sosial": .2}), "ayunan": ("main ayunan", {"jahil": .3, "sosial": .2}), "teropong": ("mengintip lewat teropong", {"penasaran": -.4}),
+         "langit": ("memandangi langit", {"energi": .2}), "batu": ("melompati batu di kolam", {"energi": -.3, "jahil": .3}), "kupu": ("mengejar kupu-kupu", {"energi": -.3, "jahil": .3}),
+         "gambar": ("menggambar sesuatu yang baru untuk duniamu", {"energi": -.3, "penasaran": -1., "jahil": .2}), "buatan": ("menikmati buatanmu sendiri di duniamu", {"energi": .2, "jahil": .2, "sosial": .2}),
          "panjat": ("memanjat tepi layar", {"energi": -.4}), "gelantung": ("bergelantungan di tepi layar", {}), "gantung": ("bergelantungan di tepi jendela", {}),
          "duduk": ("duduk", {}), "tepi": ("duduk", {}), "diseret": ("sedang dipindahkan olehnya", {})}
 TINDAKAN = {"baca": "buku", "teh": "teh", "musik": "musik", "boneka": "boneka", "rebahan": "rebah", "jalan": "jalan", "dekati": "dekati", "sembunyi": "sembunyi", "panjat": "panjat",
             "nyanyi": "nyanyi"}
-LAYAK_DICATAT = {"tidur", "buku", "teh", "musik", "boneka", "intip", "panjat"}
+LAYAK_DICATAT = {"tidur", "buku", "teh", "musik", "boneka", "intip", "panjat", "kolam", "ayunan", "teropong", "kupu"}
 
 
 def _baris(teks):
@@ -192,7 +195,7 @@ class Batin:
     def lapor_badan(self, keadaan, kegiatan=None, di_jendela=False, bentuk="chibi", tidur=False, di_kamar=False):
         """Dari badannya di layar: yang sungguh sedang dia lakukan."""
         baru = "tidur" if tidur else kegiatan if kegiatan in BADAN else keadaan if keadaan in BADAN else ""
-        self.di_kamar, self.di_jendela, self.bentuk = bool(di_kamar), bool(di_jendela), "chibi" if bentuk == "chibi" else "ukuran penuh"
+        self.di_kamar, self.di_jendela, self.bentuk = bool(di_kamar), bool(di_jendela), bentuk if bentuk in ("chibi", "dunia") else "ukuran penuh"
         if baru != self.badan:
             self.badan, self.badan_sejak, self.tercatat = baru, self.jam(), False
 
@@ -380,9 +383,10 @@ class Batin:
             apa += " di atas salah satu jendelanya"
         if self.badan and self.di_kamar and self.badan not in ("diseret", "panjat", "gelantung", "gantung", "intip"):
             apa += " di kamarmu"
+        letak = f"badanmu di layar{f' ({self.bentuk})' if self.bentuk else ''}" if self.bentuk != "dunia" else "kamu di duniamu sendiri"
         lalu = [f"{x['kapan'][11:16].replace(':', '.')} {x['apa']}" for x in self.d["jejak"][-4:] if x["kapan"][:10] == self._kini()[:10]]
         return ("<diri>" + "; ".join(filter(None, (
-            f"badanmu di layar{f' ({self.bentuk})' if self.bentuk else ''} sedang {apa}",
+            f"{letak} sedang {apa}",
             f"menyala sejak {self.bangun:%H.%M}" + (f", sebelumnya mati {sebut_jeda(self.tidur_lama)} dan kamu tidak mengalami apa pun selama itu" if self.tidur_lama >= 10 else ""),
             f"energimu {self.sebutan('energi')}, {self.sebutan('penasaran')}, {self.sebutan('jahil')}" if any(self.sebutan(k) != SEBUT[k][n] for k, n in (("energi", 3), ("penasaran", 2), ("jahil", 2))) else "",
             f"tadi: {', '.join(lalu)}" if lalu else "", f"kegiatan yang terpotong dan mau kamu teruskan: {', '.join(BADAN[k][0] for k in self.d['tertunda'])}" if self.d["tertunda"] else "", suara, mik))) + "</diri>")

@@ -1,7 +1,8 @@
 """Mulut Tsumii: teks menjadi audio.
 
 Urutannya: ElevenLabs selama jatahnya ada, lalu AivisSpeech di laptop sendiri (tanpa jatah),
-lalu suara stok Microsoft Edge bila keduanya tidak bisa.
+lalu suara stok Microsoft Edge bila keduanya tidak terpasang. Sekali Kanon ada, kalimat yang
+tidak bisa dia ucapkan tampil sebagai subtitle saja, tidak pernah dibacakan orang lain.
 """
 import asyncio
 import hashlib
@@ -14,6 +15,7 @@ from pathlib import Path
 import aiohttp
 import edge_tts
 
+from .badan import RUMPUN
 from .mesin import Aivis
 from .otak import AKAR, JEPANG, PEMBUKA, SERU, SOPAN
 
@@ -126,6 +128,20 @@ def _polos(teks):
     return re.sub(r"\s+", "", teks).replace("!", "！").replace("?", "？")
 
 
+# Seruan berhuruf Latin yang kalau dibaca apa adanya jadi dieja ("Hmph" = "eichi emu pi eichi").
+LATIN = ((re.compile(r"(?i)(?<![a-z])hmph(?![a-z])"), "ふん"), (re.compile(r"(?i)(?<![a-z])h+m+(?![a-z])"), "んー"), (re.compile(r"(?i)(?<![a-z])(?:ok|oke|okay)(?![a-z])"), "オーケー"))
+
+
+def bacaan(teks):
+    """Yang bisa dibaca Kanon. Kosong bila tidak ada bunyinya, atau kalimatnya terlanjur bahasa Indonesia: bacaannya jadi kacau."""
+    for pola, ganti in LATIN:
+        teks = pola.sub(ganti, teks)
+    if JEPANG.search(teks):
+        return teks
+    kata = re.findall(r"[^\W_]+", teks)
+    return teks if 1 <= len(kata) <= 2 else ""
+
+
 class Suara:
     def __init__(self, setelan, alamat=ALAMAT):
         self.s, self.alamat = setelan, alamat
@@ -149,6 +165,11 @@ class Suara:
     @property
     def utama(self):
         return bool(self.kunci and self.id and not self.habis and time.monotonic() >= self.libur_sampai)
+
+    @property
+    def kanon(self):
+        """Kanon ada di laptop ini, walau mungkin sedang mati. Kalau ada, suara orang lain tidak pernah menggantikannya."""
+        return bool(self.aivis.siap or self.gumam.get("aivis"))
 
     @property
     def sumber(self):
@@ -278,6 +299,7 @@ class Suara:
 
     async def ucapkan(self, teks, ekspresi="netral"):
         """Audio (bytes), DIAM bila Kanon ada tapi belum bisa bersuara, atau None bila semua gagal; halaman lalu memakai suara browser."""
+        ekspresi = RUMPUN.get(ekspresi, ekspresi)
         if self.utama:
             try:
                 async with self.jatah:      # antre di luar batas waktu; urutannya sesuai kalimat
@@ -289,9 +311,14 @@ class Suara:
                 self.siapkan_cadangan()
         else:
             self.siapkan_cadangan()
+        asli, jepang = teks, self.s.get("bahasa_suara", "ja") == "ja"
+        if jepang and self.kanon and not (teks := bacaan(teks)):
+            print("[suara] kalimat tanpa ucapan Jepang: tampil tanpa suara")
+            return DIAM
+        if not self.utama:
             if self.sumber == "aivis" and (mp3 := self.pendek.get(_polos(teks))):       # kalau lanjutannya bukan Kanon, pembukanya juga jangan
                 return mp3
-        for coba in (1, 2) if JEPANG.search(teks) else ():
+        for coba in (1, 2) if JEPANG.search(teks) or jepang and self.kanon else ():
             if not await self._tunggu_cadangan():
                 if self.cadangan and not self.cadangan.done():
                     print("[suara] mesin Kanon belum siap: kalimat ini tampil tanpa suara")
@@ -310,8 +337,12 @@ class Suara:
             except Exception as e:
                 print(f"[suara] AivisSpeech gagal, kalimat ini tampil tanpa suara: {type(e).__name__}: {e}")
                 return DIAM
+        if jepang and self.kanon:
+            print("[suara] mesin Kanon tidak bisa menyala: kalimat ini tampil tanpa suara")
+            return DIAM
         try:
-            return await asyncio.wait_for(self._edge(teks), 12) or None
+            print("[suara] Kanon tidak terpasang, memakai suara Microsoft Edge")
+            return await asyncio.wait_for(self._edge(asli), 12) or None
         except Exception as e:
             print(f"[suara] Edge gagal, pakai suara browser: {type(e).__name__}: {e}")
             return None

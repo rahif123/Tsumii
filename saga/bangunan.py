@@ -1,0 +1,416 @@
+"""Tsumii membangun dunianya sendiri: dari keinginannya, menjadi rancangan, menjadi benda yang dia gambar di sana.
+
+Dia berkuasa atas buatannya: menambah, mengganti, dan membongkar. Yang dihasilkan Claude hanya data (daftar bentuk dasar, ukuran, warna), tidak pernah
+kode. Semua angkanya diperiksa di sini sebelum digambar oleh web/dunia/buatan.js, dan benda asli dunianya tidak bisa disentuh.
+Keinginannya simulasi: tumbuh dari rasa penasaran dan jahilnya di batin.py, lalu isinya dikarang dari kegiatan, pendirian, dan bacaannya sendiri.
+"""
+import json
+import math
+import os
+import re
+from datetime import datetime
+
+from .ingatan import PEKA, _kata
+from .otak import Otak
+
+WARNA = ("merah", "jambu", "jingga", "kuning", "hijau", "toska", "biru", "ungu", "coklat", "abu", "gelap", "putih")
+# bentuk: (banyaknya ukuran, paling sedikit dan paling banyak)
+BENTUK = {"kotak": (3, 3), "tabung": (2, 3), "kerucut": (2, 2), "bola": (1, 3), "cincin": (2, 2), "atap": (3, 3), "bintang": (2, 2), "hati": (2, 2), "bulan": (2, 2), "semak": (3, 3),
+          "rumput": (2, 2), "bunga": (2, 2), "air": (2, 2), "kain": (2, 2), "kincir": (1, 1), "batang": (1, 1), "cermin": (2, 2)}
+GERAK = ("ayun", "putar", "apung", "kibar")
+CARA = ("duduk", "jongkok", "lihat", "sentuh", "dongak", "goyang", "bercermin")
+TEMPAT = {"tenda": "tenda", "pohon": "pohon besar", "gramofon": "pemutar piringan hitam", "meja": "meja teh", "kolam": "kolam ikan", "ayunan": "ayunan", "teropong": "teropong"}
+JARI, TINGGI, ULANG, POTONGAN = 2.3, 4.6, 40, 170
+
+ARAHAN = """Kamu adalah imajinasi {karakter}, gadis virtual tsundere yang punya dunia kecil sendiri: padang kertas melayang bergaya gambar tangan. Di sana kamu
+berkuasa penuh. Apa pun yang kamu inginkan bisa kamu gambar dengan pensil, lalu menjadi nyata di duniamu. Sekarang tidak ada yang menyuruhmu: ikuti
+keinginanmu sendiri. Kamu keras kepala, gampang penasaran, gengsian, punya selera, dan suka hal kecil yang aneh tapi indah.
+
+Pilih SATU hal yang sungguh cocok dengan suasana hatimu, kegiatanmu, atau hal yang sedang kamu pikirkan; alasannya pribadi dan spesifik, bukan "supaya
+indah". Boleh benda (cermin, bangku, lampu, perahu), boleh tempat (taman, kebun, sudut baca, jembatan), boleh yang ganjil. Jangan mengulang yang
+sudah ada. Jangan menulis tentang orang sungguhan, data pribadi, merek, atau tokoh milik orang lain. Jangan yang romantis atau mengerikan.
+
+Rancang bentuknya sebagai JSON. Aturan ruangnya:
+- Satuan bebas; tinggimu 2.6 dan lebarmu 1.6, jadi bangku tingginya 0.7 dan lebarnya 2, meja 1.0, lampu taman 3, cermin berdiri 1.4 x 2.6. Buat berani dan besar, jangan mungil.
+- x ke kanan, y ke atas, z ke DEPAN (ke arah yang melihat). Tanah di y=0, tengahnya di x=0 z=0. Semua harus berada di dalam lingkaran berjari-jari 2.2 dan setinggi 4.5.
+- "di":[x,y,z] adalah titik tengah ALAS potongan itu (bukan pusatnya). Benda di atas kotak setinggi 0.6 berarti y=0.6. Tidak boleh ada yang melayang: tiap potongan menyentuh tanah atau potongan lain.
+Bentuk dan "ukuran"-nya (lebar = garis tengah):
+kotak [lebar,tinggi,dalam]; tabung [lebar bawah,tinggi,lebar atas]; kerucut [lebar,tinggi]; bola [lebar,tinggi,dalam]; atap [lebar,tinggi,dalam] (prisma segitiga); semak [lebar,tinggi,dalam] (daun rimbun, untuk pohon dan perdu);
+rumput [lebar,tinggi]; bunga [lebar kelopak,tinggi tangkai]; air [lebar,dalam] (permukaan air mendatar); cincin [lebar,tebal] (berdiri tegak menghadap depan); bintang, hati, bulan [lebar,tebal] (berdiri menghadap depan);
+kain [lebar,tinggi] (selembar, berdiri); kincir [lebar] (baling-baling berputar, "di" = porosnya); cermin [lebar,tinggi] (sungguh memantulkan, menghadap depan; "oval":true kalau lonjong; beri bingkai yang sedikit lebih besar di belakangnya);
+batang: "di":[x,y,z] ke "ke":[x,y,z], ukuran [tebal] (tiang miring, tali, dahan, pegangan).
+Tiap potongan: {{"bentuk","di","ukuran","warna"}} dan boleh: "putar":[x,y,z] derajat; "nyala":true (bersinar di malam hari); "gerak": ayun (tertiup angin), putar (berputar), apung (naik-turun);
+"ulang": {{"n":8,"lingkar":1.2}} (melingkar), {{"n":5,"geser":[0.4,0,0]}} (berderet), {{"n":14,"sebar":[1.5,0.9]}} (tersebar acak, cocok untuk bunga dan rumput).
+"warna" satu nama, atau daftar kalau diulang: {warna}.
+Pakai 8 sampai 22 potongan. Bangun dari bawah ke atas: alasnya, badannya, lalu hiasan kecil yang membuatnya milikmu. Bentuknya harus langsung dikenali dari depan. Pikirkan proporsinya dan pakai 3 sampai 5 warna yang serasi.
+"pakai": caramu menikmatinya: {{"cara": satu dari {cara}, "di":[x,y,z] titik dudukannya, hanya untuk duduk}}.
+
+Jawab HANYA dengan satu JSON tanpa penjelasan. Untuk membuat:
+{{"aksi":"buat","nama":"nama bendanya, 1 sampai 4 kata","alasan":"keinginanmu, ditulis sebagai aku, paling banyak 20 kata","dekat":"satu dari {tempat}, atau kosong","pakai":{{...}},"bagian":[...]}}
+Untuk mengganti buatanmu yang sudah ada dengan bentuk baru yang lebih kamu sukai: sama, dengan "aksi":"ganti" dan "id". Untuk membongkar yang tidak kamu sukai lagi: {{"aksi":"bongkar","id":3,"alasan":"..."}}
+Contoh cara menyusun (jangan ditiru bendanya):
+{{"aksi":"buat","nama":"kios limun","alasan":"Aku membaca soal musim panas, dan sekarang aku mau berjualan sesuatu yang tidak akan pernah laku.","dekat":"pohon","pakai":{{"cara":"lihat"}},"bagian":[
+{{"bentuk":"kotak","di":[0,0,0],"ukuran":[2.6,1.0,0.9],"warna":"coklat"}},{{"bentuk":"kotak","di":[0,1.0,0],"ukuran":[2.9,0.12,1.2],"warna":"putih"}},
+{{"bentuk":"kotak","di":[-1.25,1.12,-0.3],"ukuran":[0.12,1.7,0.12],"warna":"coklat","ulang":{{"n":2,"geser":[2.5,0,0]}}}},{{"bentuk":"atap","di":[0,2.8,-0.1],"ukuran":[3.1,0.8,1.5],"warna":"kuning"}},
+{{"bentuk":"tabung","di":[-0.7,1.12,0.1],"ukuran":[0.36,0.5,0.44],"warna":"biru"}},{{"bentuk":"bola","di":[0.3,1.12,0.2],"ukuran":[0.26,0.26,0.26],"warna":["kuning","jingga"],"ulang":{{"n":4,"geser":[0.27,0,0]}}}},
+{{"bentuk":"hati","di":[0,0.3,0.5],"ukuran":[0.45,0.08],"warna":"merah"}},{{"bentuk":"bunga","di":[-1.6,0,0.6],"ukuran":[0.4,0.7],"warna":["jambu","putih"],"ulang":{{"n":5,"sebar":[0.4,0.4]}}}}]}}"""
+
+
+class Perancang(Otak):
+    @property
+    def watak(self):
+        k = self._watak["karakter"]
+        return ARAHAN.format(karakter=k, warna=", ".join(WARNA), cara=", ".join(CARA[:-1]), tempat=", ".join(TEMPAT))
+
+
+class Salah(ValueError):
+    """Rancangannya tidak bisa dipakai; pesannya dikembalikan kepada perancangnya."""
+
+
+def _angka(x, a, b, bawaan=0.):
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
+        return bawaan
+    return round(min(b, max(a, float(x))), 3)
+
+
+def _titik(x, bawaan=(0., 0., 0.), batas=6):
+    return [_angka(v, -batas, batas) for v in x] if isinstance(x, list) and len(x) == 3 else list(bawaan)
+
+
+def _teks(x, n):
+    x = " ".join(re.sub(r"[<>|{}\[\]@\\]", " ", str(x or "")).split())[:n].strip(" .\"'")
+    return "" if PEKA.search(x) else x
+
+
+def _bagian(b):
+    """Satu potongan yang sudah bersih, atau None kalau bentuknya tidak dikenal."""
+    if not isinstance(b, dict) or b.get("bentuk") not in BENTUK:
+        return None
+    u = b.get("ukuran") if isinstance(b.get("ukuran"), list) else [b.get("ukuran")]
+    sedikit, banyak = BENTUK[b["bentuk"]]
+    u = [_angka(x, .03, 5, .3) for x in u][:banyak]
+    if len(u) < sedikit:
+        return None
+    if b["bentuk"] == "bola":
+        u = (u * 3)[:3] if len(u) == 1 else [*u, u[0]][:3]
+    w = b.get("warna") if isinstance(b.get("warna"), list) else [b.get("warna")]
+    hasil = {"bentuk": b["bentuk"], "di": _titik(b.get("di")), "ukuran": u, "warna": [x if x in WARNA else "putih" for x in w[:6]] or ["putih"]}
+    if b["bentuk"] == "batang":
+        hasil["ke"] = _titik(b.get("ke"), hasil["di"])
+        if math.dist(hasil["ke"], hasil["di"]) < .05:
+            return None
+    elif any(p := _titik(b.get("putar"), batas=360)):
+        hasil["putar"] = p
+    if b.get("gerak") in GERAK:
+        hasil["gerak"] = b["gerak"]
+    for k in ("nyala", "oval"):
+        if b.get(k) is True:
+            hasil[k] = True
+    r = b.get("ulang")
+    if isinstance(r, dict) and (n := int(_angka(r.get("n"), 1, ULANG, 1))) > 1 and b["bentuk"] != "cermin":
+        s = r.get("sebar")
+        if isinstance(s, (int, float)):
+            s = [s, s]
+        if _angka(r.get("lingkar"), 0, 3):
+            hasil["ulang"] = {"n": n, "lingkar": _angka(r["lingkar"], .05, 3)}
+        elif isinstance(s, list) and len(s) >= 2:
+            hasil["ulang"] = {"n": n, "sebar": [_angka(s[0], .05, 3, .5), _angka(s[-1], .05, 3, .5)]}
+        elif isinstance(r.get("geser"), list) and any(g := _titik(r["geser"])):
+            hasil["ulang"] = {"n": n, "geser": g}
+    return hasil
+
+
+def _putar(v, p):
+    """Putar titik v menurut derajat [x, y, z], urutannya sama dengan Euler YXZ di three.js."""
+    (x, y, z), (a, b, c) = v, (math.radians(q) for q in p)
+    x, y = x * math.cos(c) - y * math.sin(c), x * math.sin(c) + y * math.cos(c)
+    y, z = y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
+    return x * math.cos(b) + z * math.sin(b), y, -x * math.sin(b) + z * math.cos(b)
+
+
+def kotaknya(b):
+    """Kotak pembatas tiap ulangan potongan ini: [(x1, y1, z1, x2, y2, z2)]."""
+    u, jenis, r = b["ukuran"], b["bentuk"], b.get("ulang", {})
+    if jenis == "batang":
+        t, pojok = u[0] / 2, None
+        pokok = [(min(p, q) - t, max(p, q) + t) for p, q in zip(b["di"], b["ke"])]
+    else:
+        l, t, d = {"kotak": u, "bola": u, "atap": u, "semak": u, "tabung": [max(u[0], u[-1] if len(u) == 3 else 0), u[1 % len(u)], max(u[0], u[-1] if len(u) == 3 else 0)]}.get(jenis) or {
+            "kerucut": lambda: [u[0], u[1], u[0]], "rumput": lambda: [u[0], u[1], u[0]], "bunga": lambda: [u[0], u[1] + u[0] * .3, u[0]], "air": lambda: [u[0], .04, u[1]], "cincin": lambda: [u[0], u[0], u[1]],
+            "kain": lambda: [u[0], u[1], .06], "cermin": lambda: [u[0], u[1], .06], "kincir": lambda: [u[0], u[0], .1]}.get(jenis, lambda: [u[0], u[0], u[1]])()
+        bawah = -t / 2 if jenis == "kincir" else 0
+        pojok = [(x * l / 2, bawah + y * t, z * d / 2) for x in (-1, 1) for y in (0, 1) for z in (-1, 1)]
+    hasil = []
+    for i in range(n := r.get("n", 1)):
+        geser, belok = [0, 0, 0], 0
+        if "lingkar" in r:
+            belok = i / n * 2 * math.pi
+            geser = [math.sin(belok) * r["lingkar"], 0, math.cos(belok) * r["lingkar"]]
+        elif "sebar" in r:
+            j, a = math.sqrt((i + .5) / n), i * 2.39996
+            geser = [math.cos(a) * j * r["sebar"][0], 0, math.sin(a) * j * r["sebar"][1]]
+        elif "geser" in r:
+            geser = [x * i for x in r["geser"]]
+        if pojok is None:
+            hasil.append(tuple(v[k] + g for k in (0, 1) for v, g in zip(pokok, geser)))
+            continue
+        titik = [_putar(_putar(p, b.get("putar", (0, 0, 0))), (0, math.degrees(belok), 0)) for p in pojok]
+        titik = [[p + q + s for p, q, s in zip(v, b["di"], geser)] for v in titik]
+        hasil.append(tuple(f(v[k] for v in titik) for f in (min, max) for k in (0, 1, 2)))
+    return hasil
+
+
+def melayang(bagian):
+    """Nomor potongan yang tidak bertumpu pada tanah maupun potongan lain."""
+    kotak = [(n, k) for n, b in enumerate(bagian) for k in kotaknya(b)]
+    tersambung, antre = set(), [i for i, (n, k) in enumerate(kotak) if k[1] <= .08]
+    while antre:
+        i = antre.pop()
+        if i in tersambung:
+            continue
+        tersambung.add(i)
+        a = kotak[i][1]
+        antre += [j for j, (_, k) in enumerate(kotak) if j not in tersambung and all(a[x] - .07 <= k[x + 3] and k[x] <= a[x + 3] + .07 for x in range(3))]
+    return sorted({n for i, (n, _) in enumerate(kotak) if i not in tersambung and bagian[n].get("gerak") != "apung"})
+
+
+def _skala(bagian, f):
+    for b in bagian:
+        b["ukuran"] = [round(x * f, 3) for x in b["ukuran"]]
+        for k in ("di", "ke"):
+            if k in b:
+                b[k] = [round(x * f, 3) for x in b[k]]
+        for k, v in b.get("ulang", {}).items():
+            if k != "n":
+                b["ulang"][k] = [round(x * f, 3) for x in v] if isinstance(v, list) else round(v * f, 3)
+
+
+def periksa(d, longgar=False):
+    """Rancangan mentah dari Claude menjadi rancangan yang pasti aman digambar. Salah kalau tidak bisa dipakai; longgar: yang keliru dibuang saja."""
+    bagian = [x for b in (d.get("bagian") if isinstance(d.get("bagian"), list) else [])[:32] if (x := _bagian(b))]
+    if len(bagian) < 3:
+        raise Salah("potongan yang bisa digambar kurang dari 3; pakai nama bentuk dan jumlah ukuran persis seperti di aturan")
+    while sum(b.get("ulang", {}).get("n", 1) for b in bagian) > POTONGAN:
+        b = max((x for x in bagian if "ulang" in x), key=lambda x: x["ulang"]["n"])
+        b["ulang"]["n"] = b["ulang"]["n"] * 2 // 3
+    if lepas := melayang(bagian):
+        if not longgar:
+            raise Salah("ada yang melayang, tidak menyentuh tanah atau potongan lain: " + "; ".join(f"potongan ke-{n + 1} ({bagian[n]['bentuk']} di {bagian[n]['di']})" for n in lepas[:6])
+                        + ". Ingat, di = titik tengah ALAS potongan")
+        bagian = [b for n, b in enumerate(bagian) if n not in lepas]
+        if len(bagian) < 3:
+            raise Salah("hampir semuanya melayang")
+    # digeser ke tengah, diturunkan ke tanah, lalu dikecilkan atau dibesarkan supaya pas di dunianya
+    semua = [k for b in bagian for k in kotaknya(b)]
+    geser = [(min(k[0] for k in semua) + max(k[3] for k in semua)) / 2, max(0, min(k[1] for k in semua)), (min(k[2] for k in semua) + max(k[5] for k in semua)) / 2]
+    pakai = d.get("pakai") if isinstance(d.get("pakai"), dict) else {}
+    kursi = [x - g for x, g in zip(_titik(pakai.get("di")), geser)]
+    for b in bagian:
+        for k in ("di", "ke"):
+            if k in b:
+                b[k] = [round(x - g, 3) for x, g in zip(b[k], geser)]
+    luas = lambda: (max(max(math.hypot(x, z) for x in (k[0], k[3]) for z in (k[2], k[5])) for b in bagian for k in kotaknya(b)), max(k[4] for b in bagian for k in kotaknya(b)))
+    j, t = luas()
+    kecil = .62 / kursi[1] if pakai.get("cara") == "duduk" and .1 < kursi[1] < .55 else 1         # bangku untuk badannya, bukan untuk boneka
+    f = min(JARI / j, TINGGI / t, max(1, kecil)) if j > JARI or t > TINGGI else min(1.6, 1.1 / max(j, t / 2)) if max(j, t / 2) < 1.1 else min(kecil, JARI / j)
+    if f != 1:
+        _skala(bagian, f)
+        kursi = [x * f for x in kursi]
+        j, t = luas()
+    cara = "bercermin" if any(b["bentuk"] == "cermin" for b in bagian) else pakai.get("cara") if pakai.get("cara") in CARA[:-1] else "lihat"
+    if cara == "duduk":         # dudukannya harus benar-benar ada di situ, dan bisa dinaiki
+        alas = [k[4] for b in bagian if b["bentuk"] in ("kotak", "tabung", "bola") and "gerak" not in b for k in kotaknya(b)
+                if k[0] - .05 <= kursi[0] <= k[3] + .05 and k[2] - .05 <= kursi[2] <= k[5] + .05 and .15 <= k[4] <= 1.7 and min(k[3] - k[0], k[5] - k[2]) >= .4]
+        kursi[1] = min(alas, key=lambda y: abs(y - kursi[1])) if alas else 0
+        cara = cara if alas else "lihat"
+    n = sum(b.get("ulang", {}).get("n", 1) for b in bagian)
+    return {"bagian": bagian, "jari": round(max(.5, j), 2), "tinggi": round(t, 2), "lama": round(min(60, 16 + n * .9 + len(bagian) * .8), 1),
+            "pakai": {"cara": cara, **({"di": [round(x, 3) for x in kursi]} if cara == "duduk" else {})}}
+
+
+def baca(teks):
+    """JSON pertama di jawabannya."""
+    m = re.search(r"\{.*\}", teks or "", re.S)
+    try:
+        d = json.loads(re.sub(r",\s*([}\]])", r"\1", m[0])) if m else None
+    except (ValueError, RecursionError):
+        d = None
+    if not isinstance(d, dict):
+        raise Salah("jawabannya bukan satu JSON yang utuh")
+    return d
+
+
+class Bangunan:
+    SEHARI, DIMINTA = 4, 6          # paling banyak sekian rancangan sehari: dari keinginannya sendiri, dan dari permintaan
+    INGIN = 12                      # hasrat sebesar ini membuatnya mulai merancang; kira-kira menit yang dia habiskan di dunianya
+    MAKS = 10                       # sesudah ini dia harus mengganti atau membongkar
+
+    def __init__(self, berkas, jam=datetime.now):
+        self.berkas, self.jam, self.gagal = berkas, jam, 0
+        self.d = {"nomor": 0, "benda": [], "jatah": {}, "hasrat": self.INGIN - 1., "minta": [], "dibongkar": [], "sesak": False}
+        try:
+            self.d.update(json.loads(berkas.read_text("utf-8")))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError):
+            print("[bangunan] berkasnya rusak; mulai dari kosong")
+
+    def simpan(self):
+        sementara = self.berkas.with_suffix(".tmp")
+        try:
+            sementara.write_text(json.dumps(self.d, ensure_ascii=False), "utf-8")
+            os.replace(sementara, self.berkas)
+        except OSError as e:
+            print(f"[bangunan] gagal disimpan: {e}")
+
+    # --- keinginan
+    def _hari(self, apa):
+        return f"{self.jam():%Y-%m-%d} {apa}"
+
+    def semenit(self, diri):
+        """Satu menit terjaga di dunianya. Makin penasaran dan jahil, makin cepat dia ingin membuat sesuatu."""
+        self.d["hasrat"] = min(30., self.d["hasrat"] + max(.3, 1 + (diri["penasaran"] + diri["jahil"] - 100) / 100))
+
+    @property
+    def penuh(self):
+        return len(self.d["benda"]) >= self.MAKS or self.d["sesak"] and bool(self.d["benda"])
+
+    @property
+    def garapan(self):
+        return next((b for b in self.d["benda"] if b["maju"] < 1), None)
+
+    def perlu(self, mandiri=True):
+        """Sudah waktunya merancang? Kode yang menentukan kapan; apa yang dibuat, dia sendiri."""
+        if self.gagal >= 3 or self.garapan:
+            return False
+        jatah = lambda apa: self.d["jatah"].get(self._hari(apa), 0)
+        return bool(self.d["minta"]) and jatah("minta") < self.DIMINTA or mandiri and self.d["hasrat"] >= self.INGIN and jatah("sendiri") < self.SEHARI
+
+    def minta(self, isi):
+        """Pengguna mengusulkan dan dia setuju. False kalau jatah hari ini habis."""
+        isi = _teks(isi, 120)
+        if not isi or self.d["jatah"].get(self._hari("minta"), 0) + len(self.d["minta"]) >= self.DIMINTA:
+            return False
+        self.d["minta"], self.gagal = [*self.d["minta"], isi][-3:], 0
+        self.simpan()
+        return True
+
+    def mulai(self):
+        """Pakai satu jatah. Kembalikan permintaan yang sedang dikerjakan, atau ''."""
+        apa = "minta" if self.d["minta"] else "sendiri"
+        hari = f"{self.jam():%Y-%m-%d}"
+        self.d["jatah"] = {k: v for k, v in self.d["jatah"].items() if k.startswith(hari)}
+        self.d["jatah"][self._hari(apa)] = self.d["jatah"].get(self._hari(apa), 0) + 1
+        permintaan = self.d["minta"].pop(0) if self.d["minta"] else ""
+        if not permintaan:
+            self.d["hasrat"] = 0.
+        self.simpan()
+        return permintaan
+
+    def bahan(self, batin=None, permintaan=""):
+        """Yang boleh menjadi ilham: hanya hidupnya sendiri. Tidak ada data tentang penggunanya."""
+        d, b = self.d, batin.d if batin else {}
+        k = b.get("kegiatan")
+        isi = [f"Sekarang {self.jam():%H.%M}.", f"Suasana hatimu {batin.rasa}; kamu {batin.sebutan('penasaran')} dan {batin.sebutan('jahil')}." if batin else "",
+               f"Kegiatanmu akhir-akhir ini: {k['nama']}. Terakhir: {k['catatan'][-1]}." if k else "",
+               "Pendirianmu: " + "; ".join(x["teks"].rstrip(".") for x in b["pendirian"][-5:]) + "." if b.get("pendirian") else "",
+               "Yang kamu baca belakangan ini: " + "; ".join(x["judul"] for x in b["temuan"][-4:]) + "." if b.get("temuan") else "",
+               "Yang sudah ada sejak awal dan tidak bisa kamu ubah: " + ", ".join(TEMPAT.values()) + ".",
+               "Buatanmu sendiri: " + "; ".join(f"id {x['id']}: {x['nama']}" for x in d["benda"]) + "." if d["benda"] else "Kamu belum pernah membuat apa-apa. Ini yang pertama.",
+               "Yang pernah kamu bongkar: " + ", ".join(d["dibongkar"][-6:]) + "." if d["dibongkar"] else "",
+               "Duniamu sudah penuh: kali ini kamu harus mengganti atau membongkar salah satu buatanmu." if self.penuh else "",
+               f"Temanmu mengusulkan: \"{permintaan}\". Kamu sudah setuju (sambil gengsi), jadi buatlah itu, tapi dengan seleramu sendiri." if permintaan else "Apa yang sedang kamu inginkan ada di duniamu?"]
+        return "\n".join(filter(None, isi))
+
+    def cerna(self, teks, permintaan="", longgar=False):
+        """Terapkan keputusannya. Kembalikan (aksi, benda). Salah kalau rancangannya perlu diperbaiki."""
+        d = baca(teks)
+        aksi, lama = d.get("aksi"), next((b for b in self.d["benda"] if b["id"] == d.get("id")), None)
+        alasan = _teks(d.get("alasan"), 170)
+        if aksi == "bongkar":
+            if not lama or permintaan:
+                raise Salah("id yang mau dibongkar tidak ada, atau temanmu justru minta dibuatkan sesuatu")
+            self.bongkar(lama["id"])
+            return "bongkar", {**lama, "alasan": alasan or lama["alasan"]}
+        nama = _teks(d.get("nama"), 40).lower()
+        if not nama:
+            raise Salah("nama bendanya kosong")
+        rancangan = periksa(d, longgar)
+        if aksi == "ganti" and lama:
+            baru = {**lama, "nama": nama, "alasan": alasan, "rancangan": rancangan, "maju": 0., "versi": lama["versi"] + 1, "kapan": f"{self.jam():%Y-%m-%dT%H:%M}"}
+            if rancangan["jari"] > lama["rancangan"]["jari"] + .05:
+                baru["x"] = baru["z"] = None                    # tidak muat lagi di tempat lamanya
+            self.d["benda"] = [baru if b is lama else b for b in self.d["benda"]]
+        elif self.penuh:
+            raise Salah("duniamu sudah penuh; pakai aksi ganti atau bongkar dengan id yang ada")
+        else:
+            self.d["nomor"] += 1
+            aksi, baru = "buat", {"id": self.d["nomor"], "versi": 1, "nama": nama, "alasan": alasan, "minta": bool(permintaan), "dekat": d.get("dekat") if d.get("dekat") in TEMPAT else None,
+                                  "kapan": f"{self.jam():%Y-%m-%dT%H:%M}", "x": None, "z": None, "arah": 0., "maju": 0., "rancangan": rancangan}
+            self.d["benda"].append(baru)
+        self.simpan()
+        return aksi, baru
+
+    # --- kabar dari halaman dunianya
+    def cari(self, nomor):
+        return next((b for b in self.d["benda"] if b["id"] == nomor), None)
+
+    def bernama(self, teks):
+        """Buatan yang namanya paling cocok dengan kata-kata ini."""
+        kata = _kata(teks)
+        nilai = [(len(kata & _kata(b["nama"])), b["id"], b) for b in self.d["benda"]]
+        return max(nilai)[2] if nilai and max(nilai)[0] else None
+
+    def tempatkan(self, d):
+        b = self.cari(d.get("id"))
+        if not b or b["x"] is not None:
+            return
+        x, z, arah = (_angka(d.get(k), -13, 13, None) for k in ("x", "z", "arah"))
+        if None not in (x, z, arah) and math.hypot(x, z) <= 13.2:
+            b.update(x=x, z=z, arah=arah)
+            self.simpan()
+
+    def tidak_muat(self, nomor):
+        """Halamannya tidak menemukan lahan kosong selebar ini."""
+        b = self.cari(nomor)
+        if b and b["x"] is None:
+            self.d["benda"].remove(b)
+            self.d["sesak"] = True
+            self.simpan()
+
+    def maju(self, d):
+        """Sejauh mana sudah digambar. Kembalikan bendanya kalau baru saja selesai."""
+        b, m = self.cari(d.get("id")), _angka(d.get("maju"), 0, 1, None)
+        if not b or m is None or b["x"] is None or m <= b["maju"]:
+            return None
+        b["maju"] = m
+        self.simpan()
+        return b if m >= 1 else None
+
+    def bongkar(self, nomor):
+        b = self.cari(nomor)
+        if b:
+            self.d["benda"].remove(b)
+            self.d["sesak"] = False
+            self.d["dibongkar"] = [*self.d["dibongkar"], b["nama"]][-8:]
+            self.simpan()
+        return b
+
+    hapus = bongkar
+
+    def lupakan_alasan(self):
+        """Pengguna minta semuanya dilupakan: bendanya tetap berdiri, ceritanya hilang."""
+        self.d["minta"] = []
+        for b in self.d["benda"]:
+            b["alasan"], b["minta"] = "", False
+        self.simpan()
+
+    def untuk_otak(self):
+        jadi = [b for b in self.d["benda"] if b["maju"] >= 1]
+        isi = "Yang kamu bangun sendiri di duniamu: " + "; ".join(f"{b['nama']}{' (dia yang mengusulkan)' if b['minta'] else ''}{f', karena: ' + b['alasan'] if b['alasan'] else ''}" for b in jadi[-6:]) + "." if jadi else ""
+        if g := self.garapan:
+            isi += f" Yang belum selesai kamu gambar: {g['nama']}{f' ({g['alasan']})' if g['alasan'] else ''}."
+        return isi.strip()
+
+    def daftar(self):
+        return [{"id": b["id"], "teks": f"{b['nama'].capitalize()}{'' if b['maju'] >= 1 else f' (baru {b['maju']:.0%} digambar)'}{f': {b['alasan']}' if b['alasan'] else ''}"} for b in reversed(self.d["benda"])]

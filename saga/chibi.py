@@ -11,7 +11,7 @@ import random
 import moderngl
 from PIL import Image
 
-from .badan import AKAR, EKSPRESI, TITIK, halus, jepit
+from .badan import AKAR, EKSPRESI, RUMPUN, TITIK, halus, jepit
 
 _data = json.loads((AKAR / "web/chibi.json").read_text("utf-8"))
 BAGIAN = _data["bagian"]            # x, y, lebar, tinggi di lembar; lalu sudut kiri atasnya dari titik pegangan
@@ -34,6 +34,9 @@ LINTANG = {"sembunyi": -(TINGGI + 25), "intip": -150., "keluar": 0.}
 GENGGAM = 205.                      # tinggi tangannya dari telapak kaki saat bergelantungan
 PUDAR = 1500.                       # suasana hatinya kembali biasa kira-kira dalam waktu ini (detik)
 GUNCANG = 1100.                     # jendela yang digeser lebih cepat dari ini membuatnya terpeleset
+TERPEJAM = ("tertawa", "elus", "pusing", "bangga", "melet", "lega")      # matanya memang sudah tertutup, jadi tidak berkedip
+# Raut mukanya selagi santai, bergantian tiap lima detik; None = menurut suasana hatinya
+SANTAI = {"buku": ("penasaran", None, "kagum", None), "teh": ("lega", None, "suka"), "musik": ("suka", "senyum", "lega"), "boneka": ("suka", "jahil", "senyum"), None: (None, None, "penasaran", None, "bengong", None, "jahil", None, "bosan")}
 PUSING, NGAMBEK = 3.4, 7.           # detik
 
 
@@ -299,12 +302,13 @@ class GerakChibi:
         self.nama = nama if nama in EKSPRESI else "netral"
         if not lakukan:
             return
-        if self.nama == "kesal":
-            self.hentak = self.t
-        elif self.nama in ("senyum", "tertawa", "kaget"):
-            self.lompat()
-        elif self.nama == "malu":
+        dasar = RUMPUN.get(self.nama, self.nama)
+        if self.nama in ("malu", "sinis"):
             self.balik = self.t                 # membuang muka sebentar
+        elif dasar == "kesal":
+            self.hentak = self.t
+        elif dasar in ("senyum", "tertawa", "kaget") and self.nama != "lega":
+            self.lompat()
 
     def lakukan(self, nama):
         if nama in ("tengok", "miring") and self.keadaan == "diam":
@@ -687,9 +691,11 @@ class GerakChibi:
             lengan = [14 + 88 * puncak + 4 * math.sin(t * 9) * puncak, 14 + 88 * puncak - 4 * math.sin(t * 9) * puncak]
         elif isyarat == "kucek":              # satu tangan mengucek mata
             lengan, angguk = [14, 14 + (128 + 13 * math.sin(t * 8)) * puncak], 7 * puncak + 1.5 * math.sin(t * 8) * puncak
-        elif self.nama == "kesal":
+        elif self.nama in ("kesal", "cemberut", "bangga"):     # berkacak pinggang
             lengan = [30, 30]
-        elif self.nama in ("tertawa", "senyum") and self.sibuk:
+        elif self.nama == "panik":
+            lengan = [62 + 26 * math.sin(t * 17), 62 - 26 * math.sin(t * 17)]
+        elif self.nama in ("tertawa", "senyum", "suka", "kagum") and self.sibuk:
             lengan = [26 + 12 * math.sin(t * 9)] * 2
         kaki = [tuple(math.radians(x) for x in q) for q in kaki]
         if self.pusing > t and not k == "diseret":
@@ -725,6 +731,11 @@ class GerakChibi:
                 raut = "kesal"
             elif self.hati > .35 or self.bola or self.kegiatan in ("musik", "boneka"):
                 raut = "senyum"
+            if k == "intip":
+                raut = "jahil"
+            elif raut != "kesal" and not self.bola and not self.mau_tidur:
+                daftar = SANTAI.get(self.kegiatan, SANTAI[None])
+                raut = daftar[int(t / 5) % len(daftar)] or raut
         if isyarat == "menguap":
             raut = "ngantuk"
         klip, genggam = None, ()
@@ -897,10 +908,10 @@ class KanvasChibi:
         self._bagian("wajah", leher)
         lx, ly = d["lihat"]
         dx, raut, pejam = depan + lx, d["raut"], d["pejam"]
-        if pejam > .55 and raut not in ("tertawa", "elus", "pusing"):
+        if pejam > .55 and raut not in TERPEJAM:
             nama, y, sy = "muka_tutup", -60 + ly, 1.
         else:
-            nama, y, sy = "muka_" + raut, -60 + ly + 5 * pejam, 1 if raut in ("elus", "pusing") else 1 - .5 * pejam
+            nama, y, sy = "muka_" + raut, -60 + ly + 5 * pejam, 1 if raut in TERPEJAM[1:] else 1 - .5 * pejam
         self._bagian(nama, kali(leher, taruh(dx, y, 0, 1, sy)), muka=(dx, y, sy))
         if d["mulut"] > .08:
             self._bagian("mulut_buka", kali(leher, taruh(dx * 1.15, -32 + ly, 0, .7 + .3 * d["mulut"], .35 + .75 * d["mulut"])))

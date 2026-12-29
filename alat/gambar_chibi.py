@@ -19,6 +19,7 @@ from PIL import Image
 AKAR = Path(__file__).resolve().parent.parent
 TINTA, RAMBUT, RAMBUT2, KULIT, RONA = "#3b1626", "#625c97", "#4d4780", "#fffaf5", "#ffc9a8"
 JAKET, TOSKA, KEMEJA, CELANA, SEPATU = "#454159", "#4fa8a3", "#fffaf5", "#6d6791", "#57507a"
+TURUNAN = ("suka", "jahil", "bangga", "cemberut", "kagum", "penasaran", "bosan", "sinis", "sedih", "panik", "kedip", "melet", "bengong", "lega")
 goyangan = 0
 
 
@@ -118,10 +119,63 @@ def wajah():
     return isi(KEPALA, KULIT) + garis("M106 244C116 282 152 301 202 300C250 300 286 282 294 244", tebal=5.6, awal=.3, akhir=.3)
 
 
-def _mata(raut):
+def bundar(x, y, rx, ry=None):
+    """Lingkaran sebagai path, jadi ikut bergoyang."""
+    ry = ry or rx
+    a, b = rx * .552, ry * .552
+    return f"M{x} {y - ry}C{x + a:.1f} {y - ry} {x + rx} {y - b:.1f} {x + rx} {y}C{x + rx} {y + b:.1f} {x + a:.1f} {y + ry} {x} {y + ry}C{x - a:.1f} {y + ry} {x - rx} {y + b:.1f} {x - rx} {y}C{x - rx} {y - b:.1f} {x - a:.1f} {y - ry} {x} {y - ry}"
+
+
+def tetes(x, y, j):
+    d = f"M{x} {y - j * 1.8:.1f}C{x + j * .5:.1f} {y - j * .8:.1f} {x + j} {y - j * .4:.1f} {x + j} {y + j * .2:.1f}C{x + j} {y + j * 1.3:.1f} {x - j} {y + j * 1.3:.1f} {x - j} {y + j * .2:.1f}C{x - j} {y - j * .4:.1f} {x - j * .5:.1f} {y - j * .8:.1f} {x} {y - j * 1.8:.1f}"
+    return isi(d, "#a9d8f0") + garis(d, tebal=3, awal=.8, akhir=.8, warna="#4f86a8")
+
+
+def bintang_kecil(x, y, j, warna="#fff3b0"):
+    p = [(x + r * math.sin(i * math.pi / 5), y - r * math.cos(i * math.pi / 5)) for i in range(11) for r in ((j, j * .45)[i % 2],)]
+    return isi("M" + "L".join(f"{a:.1f} {b:.1f}" for a, b in p), warna)
+
+
+def _mata_baru(raut, iris, sisi):
+    """Raut turunan. sisi: 1 = mata kiri, -1 = mata kanan (dicerminkan), supaya lirikannya searah."""
+    kilau = isi(bundar(149 - 7 * sisi, 233, 5.5, 6.5), "#ffffff") + isi(bundar(149 + 7 * sisi, 243, 3), "#ffffff")
+    kelopak = lambda d, tutup: isi(tutup, KULIT) + garis(d, tebal=9, awal=.55, akhir=.45)
+    if raut == "suka":
+        return iris(219, 22, 29) + kilau + garis("M115 226C130 212 164 211 182 223", tebal=9, awal=.55, akhir=.45) + garis("M119 226L108 231", tebal=4.6)
+    if raut == "kagum":
+        return iris(217, 23, 31) + bintang_kecil(149, 236, 14) + garis("M113 222C130 208 166 207 184 219", tebal=9, awal=.55, akhir=.45) + garis("M117 222L106 226", tebal=4.6)
+    if raut == "jahil":
+        d = "M115 225C134 222 164 228 183 236" if sisi > 0 else "M115 222C134 219 164 223 182 229"
+        return geser(iris(226, 21, 22), 5 * sisi, 0) + kelopak(d, "M112 204" + "L" + d[1:].replace("C", "C") + "L184 204Z") + garis("M119 226L109 231", tebal=4.6)
+    if raut == "cemberut":
+        d = "M116 222C136 220 164 226 182 234"
+        return geser(iris(226, 21, 23), -5 * sisi, 1) + kelopak(d, "M112 204L" + d[1:] + "L184 204Z") + garis("M119 226L109 232", tebal=4.6)
+    if raut in ("bosan", "sinis"):
+        d = "M115 236C134 232 162 233 182 237" if raut == "bosan" else "M115 231C136 230 164 233 183 238"
+        return geser(iris(230, 19, 20), (7 if raut == "bosan" else -9) * sisi, 0) + kelopak(d, "M112 204L" + d[1:] + "L184 204Z")
+    if raut == "penasaran":
+        if sisi > 0:
+            return _mata("netral", 1)
+        return iris(219, 22, 29) + garis("M115 224C130 211 164 210 182 221", tebal=9, awal=.55, akhir=.45) + garis("M119 224L108 229", tebal=4.6)
+    if raut == "sedih":
+        return iris(227) + isi("M114 206L116 236C134 226 162 220 180 219L182 206Z", KULIT) + isi(bundar(142, 238, 5), "#ffffff") + isi(bundar(149, 253, 13, 5.5), "#a9d8f0") + garis("M116 236C134 226 162 220 180 219", tebal=9, awal=.55, akhir=.45)
+    if raut == "panik":
+        return isi(bundar(149, 235, 24, 27), "#ffffff") + garis(bundar(149, 235, 24, 27), tebal=5.6, awal=.7, akhir=.7) + isi(bundar(149, 237, 5.5, 6.5), "#5b2b2e")
+    if raut == "kedip":
+        return _mata("senyum", 1) if sisi > 0 else garis("M122 246C134 226 160 226 174 244", tebal=7.5)
+    if raut == "melet":
+        return garis("M126 223L168 238L126 253", tebal=7.5, awal=.6, akhir=.6)
+    if raut == "bengong":
+        return isi(bundar(149, 240, 7.5, 9), "#5b2b2e")
+    return garis("M121 236C134 250 162 250 176 236", tebal=7) + garis("M126 243L118 249", tebal=4)       # bangga, lega
+
+
+def _mata(raut, sisi=1):
     """Mata kiri; yang kanan dicerminkan."""
     iris = lambda y, r=21, t=26: (isi(f"M{149 - r} {y}C{149 - r} {y + t * 1.35} {149 + r} {y + t * 1.35} {149 + r} {y}Z", "#5b2b2e") + isi(f"M{149 - r * .8:.0f} {y + t * .42:.0f}C{149 - r * .66:.0f} {y + t * 1.12:.0f} {149 + r * .66:.0f} {y + t * 1.12:.0f} {149 + r * .8:.0f} {y + t * .42:.0f}Q149 {y + t * .2:.0f} {149 - r * .8:.0f} {y + t * .42:.0f}Z", "#e9a13b")
                                   + kuas(f"M{149 - r} {y + 2}C{149 - r} {y + t * 1.35} {149 + r} {y + t * 1.35} {149 + r} {y + 2}", 4.4, .5, .5))
+    if raut in TURUNAN:
+        return _mata_baru(raut, iris, sisi)
     if raut == "tertawa":
         return garis("M122 246C134 226 160 226 174 244", tebal=7.5)
     if raut == "pusing":            # pusaran
@@ -143,14 +197,22 @@ def _mata(raut):
 
 
 def muka(raut):
-    kuat = {"malu": 1, "elus": 1, "senyum": .95, "tertawa": 1, "kesal": .9}.get(raut, .8)
-    warna = "#ff9d92" if raut in ("malu", "kesal", "elus") else RONA
+    kuat = {"malu": 1, "elus": 1, "senyum": .95, "tertawa": 1, "kesal": .9, "suka": 1, "cemberut": 1, "bosan": .5, "bengong": .5}.get(raut, .8)
+    merah = raut in ("malu", "kesal", "elus", "suka", "cemberut")
+    warna = "#ff9d92" if merah else RONA
     p = isi("M104 262C106 246 146 246 148 264C146 280 106 280 104 262Z", warna, f'opacity="{kuat}"')
-    if raut in ("malu", "kesal", "elus"):
+    if merah:
         p += garis("M114 268L120 256", "M124 270L130 257", "M134 269L139 258", tebal=3, warna="#c4485a")
-    alis = {"kesal": "M126 200C142 202 156 207 168 214", "khawatir": "M124 210C138 202 150 197 164 195", "kaget": "M130 190C142 183 156 183 166 188", "malu": "M126 206C138 199 152 197 164 199", "elus": "M128 210C140 202 152 200 164 203", "pusing": "M124 206C138 198 150 194 164 193"}.get(raut)
-    m = p + _mata(raut) + (garis(alis, tebal=4.4) if alis else "")
-    return m + cermin(m)
+    alis = {"kesal": "M126 200C142 202 156 207 168 214", "khawatir": "M124 210C138 202 150 197 164 195", "kaget": "M130 190C142 183 156 183 166 188", "malu": "M126 206C138 199 152 197 164 199", "elus": "M128 210C140 202 152 200 164 203", "pusing": "M124 206C138 198 150 194 164 193",
+            "suka": "M126 200C140 192 154 192 166 197", "jahil": ("M126 205C142 206 156 210 168 216", "M126 190C140 186 156 190 168 198"), "bangga": "M126 208C142 208 156 212 168 219", "cemberut": "M126 202C142 203 156 208 168 215",
+            "kagum": "M128 192C142 185 156 185 168 190", "penasaran": ("M126 208C140 204 154 206 166 211", "M128 194C140 183 156 182 168 189"), "bosan": "M124 213C138 210 152 210 166 212", "sinis": "M126 207C142 207 156 212 168 218",
+            "sedih": "M124 211C138 201 150 195 164 192", "panik": "M124 204C138 193 150 188 164 186", "melet": "M126 203C140 203 154 207 166 212", "bengong": "M128 207C140 200 154 200 166 205", "lega": "M126 213C140 206 154 205 166 208"}.get(raut)
+    kiri, kanan = alis if isinstance(alis, tuple) else (alis, alis)
+    m, n = (p + _mata(raut, sisi) + (garis(a, tebal=4.4) if a else "") for sisi, a in ((1, kiri), (-1, kanan)))
+    tambah = tetes(270, 264, 6) if raut == "sedih" else tetes(286, 208, 8) if raut == "panik" else ""
+    if raut == "cemberut":                  # pipinya menggembung
+        tambah = garis("M158 272C166 278 166 288 158 293", "M242 272C234 278 234 288 242 293", tebal=3.6, warna="#c4485a")
+    return m + cermin(n) + tambah
 
 
 def mulut(nama):
@@ -159,7 +221,20 @@ def mulut(nama):
         return isi(buka, "#b04a55") + isi("M190 288C196 279 206 279 211 288C208 295 204 296 200 296C196 296 193 295 190 288Z", "#f59a94") + garis("M182 268C194 263 208 263 219 268", "M184 268C185 290 192 296 200 296C208 296 216 290 217 268", tebal=4.6, awal=.6, akhir=.6)
     if nama == "kaget":
         return isi("M200 268C191 268 191 286 200 286C209 286 209 268 200 268Z", "#b04a55") + garis("M200 268C190 268 191 286 200 286C209 286 210 268 199 268", tebal=4.4, awal=.7, akhir=.7)
-    s = {"netral": ["M190 277C196 273 204 273 211 278"], "kesal": ["M186 283C192 270 208 270 215 283"], "malu": ["M184 276C188 270 193 270 196 276C199 282 204 282 207 276C210 271 214 271 217 276"],
+    if nama in ("kagum", "suka"):
+        d = "M186 268C194 264 206 264 214 268C214 286 208 292 200 292C192 292 186 286 186 268Z" if nama == "kagum" else "M188 270C195 267 205 267 212 270C211 281 206 286 200 286C194 286 189 281 188 270Z"
+        return isi(d, "#b04a55") + garis(d[:-1], tebal=4.4, awal=.7, akhir=.7)
+    if nama in ("penasaran", "bengong"):
+        return isi(bundar(200, 278, 4.5, 5), "#b04a55") + garis(bundar(200, 278, 4.5, 5), tebal=4, awal=.8, akhir=.8)
+    if nama == "panik":
+        d = "M178 278L186 270L193 276L200 270L207 276L214 270L222 278L218 288L209 284L200 290L191 284L182 288L178 278"
+        return isi(d, "#b04a55") + garis(d, tebal=4.2, awal=.8, akhir=.8)
+    if nama == "melet":
+        return isi("M191 276C189 298 211 298 209 276Z", "#f59a94") + garis("M191 277C189 298 211 298 209 277", tebal=4.2, awal=.7, akhir=.7) + garis("M200 281L200 287", tebal=2.8, warna="#b04a55") + garis("M182 271C190 279 210 279 218 271", tebal=4.8, awal=.5, akhir=.5)
+    if nama in ("jahil", "kedip"):
+        return isi("M206 279L211 288L215 275Z", "#ffffff") + garis("M206 279L211 288L215 275", tebal=3, awal=.7, akhir=.7) + garis("M183 275C194 285 212 281 221 264", tebal=5, awal=.45, akhir=.4)
+    s = {"bangga": ["M180 270C185 284 197 284 200 273C203 284 215 284 220 270"], "cemberut": ["M191 284C193 274 198 274 200 279C202 274 207 274 209 284"], "bosan": ["M185 279L215 279"], "sinis": ["M186 284C191 276 201 276 213 277"],
+         "sedih": ["M184 284C188 273 193 277 197 273C201 277 205 272 209 276C213 277 215 281 216 285"], "lega": ["M187 273C193 281 207 281 213 273"], "netral": ["M190 277C196 273 204 273 211 278"], "kesal": ["M186 283C192 270 208 270 215 283"], "malu": ["M184 276C188 270 193 270 196 276C199 282 204 282 207 276C210 271 214 271 217 276"],
          "senyum": ["M184 272C188 282 197 282 200 274C203 282 212 282 216 272"], "khawatir": ["M188 280C194 272 206 272 212 281"], "ngantuk": ["M192 279C197 276 203 276 208 279"], "tidur": ["M193 279C197 276 203 276 207 279"],
          "elus": ["M184 276C188 270 193 270 196 276C199 282 204 282 207 276C210 271 214 271 217 276"], "pusing": ["M180 278C185 270 190 270 194 278C198 285 202 285 206 278C210 270 215 270 220 278"]}[nama]
     return garis(*s, tebal=4.6, awal=.5, akhir=.4)
@@ -298,7 +373,7 @@ def bola():
     return s + garis("M174 204C171 163 228 162 227 200C227 237 174 237 173 199", tebal=5, awal=.6, akhir=.5) + '<circle cx="200" cy="200" r="4.5" fill="#fffaf5"/>'
 
 
-RAUT = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
+RAUT = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk", *TURUNAN)
 # nama: (fungsi, titik pegangan). Titik pegangan jadi pusat putaran bagian itu.
 LEHER, PINGGUL, BAWAH, SENDI = (200, 300), (200, 372), (200, 410), (200, 200)
 BAGIAN = {

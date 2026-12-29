@@ -68,7 +68,9 @@ SANTAI = ["condong_kiri", "condong_kanan", "tengok", "miring", "angguk", "tengok
 SANTAI_AKRAB = {0: (["tengok", "miring", "angguk", "buang_muka", "buang_muka", "sembunyi"], 1.3), 1: (SANTAI, 1.), 2: ([*SANTAI, "lompat"], .85),
                 3: ([*SANTAI, "lompat", "lompat", "tengok"], .65)}
 SAAT_BICARA = {"netral": "angguk", "kesal": "geleng", "malu": "buang_muka", "senyum": "lompat", "tertawa": "lompat",
-               "kaget": "lompat", "khawatir": "miring", "ngantuk": "condong_kiri"}
+               "kaget": "lompat", "khawatir": "miring", "ngantuk": "condong_kiri", "suka": "lompat", "jahil": "miring", "bangga": "angguk",
+               "cemberut": "buang_muka", "kagum": "lompat", "penasaran": "miring", "bosan": "condong_kanan", "sinis": "buang_muka", "sedih": "condong_kiri",
+               "panik": "geleng", "kedip": "miring", "melet": "geleng", "bengong": "miring", "lega": "angguk"}
 
 
 class Gerak:
@@ -568,7 +570,7 @@ class Pojok:
         self.sentuhan, self.elus_lalu = Sentuhan(), 0.0
         self.cek_atap, self.kotak_alas = 0.0, None
         self.pijak = 0                  # letak lantai di dalam gambar chibi, dari bawah
-        self.disapa = self.tersembunyi = False
+        self.disapa = self.tersembunyi = self.di_dunia = False
         self.siapkan_ukuran()
         self.j.bind("<ButtonPress-1>", self.tekan)
         self.j.bind("<B1-Motion>", self.geser)
@@ -784,6 +786,7 @@ class Pojok:
     def menu(self, e):
         m = tk.Menu(self.akar, tearoff=0, font=("Segoe UI", 10))
         m.add_command(label="Tulis ke Tsumii", command=self.tulis)
+        m.add_command(label="Masuk ke dunianya", command=lambda: self.s.kirim(jenis="buka_dunia"))
         m.add_command(label="Berhenti mendengarkan" if self.mode_mik == "bebas" else "Dengarkan aku (mik)", accelerator=self.pintasan, command=self.alih_mik)
         m.add_command(label=("✓ " if self.ingat["dipanggil"] else "") + "Menengok kalau dipanggil \"Tsumii\" (mik terus menyala)", command=self.alih_panggil)
         if self.mik_gagal:
@@ -931,6 +934,7 @@ class Pojok:
                       ("Kenangan kalian berdua", "kenangan", "Belum ada. Dia menyimpan kejadian yang berarti, bukan semua obrolan."),
                       ("Yang dipelajari Tsumii tentang manusia", "belajar", "Belum ada. Dia belajar paling banyak dua topik sehari, saat kalian sedang diam."),
                       ("Kehidupan Tsumii sendiri", "batin", "Belum ada. Beri dia waktu untuk memikirkan hidupnya."),
+                      ("Yang dia bangun di dunianya", "bangunan", "Belum ada. Kalau dunianya dibuka, dia akan membangun sesuatu sendiri."),
                       ("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
                       ("Yang kuingat tentangmu", "catatan", "Belum ada. Ceritakan sesuatu tentang dirimu."),
                       ("Lama kegiatanmu", "harian", "Belum ada."), *bagian)
@@ -1031,6 +1035,9 @@ class Pojok:
             self.akar.destroy()
         elif jenis == "layar":
             self.memantau, self.fokus = d.get("memantau", self.memantau), d.get("fokus", 0)
+            if self.di_dunia and not d.get("di_dunia"):
+                self.badan_lalu = None                              # pulang: keadaannya di desktop dilaporkan lagi
+            self.di_dunia = bool(d.get("di_dunia"))
             self.gerak.akrab, self.gerak.ingin, self.mandiri = int(jepit(d.get("akrab", 1), 0, 3)), d.get("ingin"), d.get("mandiri")
             self.isi_kamar, self.belajar, self.sahabat = d.get("kamar") or {}, d.get("belajar"), d.get("sahabat")
             if (wajah := d.get("wajah", "netral")) != self.wajah:       # raut mukanya selagi diam mengikuti suasana hatinya
@@ -1181,7 +1188,7 @@ class Pojok:
             if badan != self.badan_lalu and self.s.ws and not self.s.ws.closed:
                 self.badan_lalu = badan
                 self.s.kirim(jenis="badan", **badan)
-            sembunyi = layar_penuh()
+            sembunyi = layar_penuh() or self.di_dunia           # dia sedang di dunianya, bukan di sini
             if sembunyi != self.tersembunyi:
                 self.tersembunyi = sembunyi
                 self.j.withdraw() if sembunyi else self.tampilkan()

@@ -14,10 +14,13 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .badan import RUMPUN
 from .ingatan import pisah_perintah, tanpa_perintah
 
 AKAR = Path(__file__).resolve().parent.parent
-EKSPRESI = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
+EKSPRESI = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk", *RUMPUN)
+PILIH_RAUT = """Mukamu ekspresif: pakai yang paling pas dan jangan itu-itu saja. jahil saat menggoda, bangga saat pamer, cemberut saat merajuk, sinis saat
+melirik tidak percaya, melet saat mengejek main-main, kedip saat bersekongkol, bengong saat tidak habis pikir, kagum, suka, penasaran, bosan, sedih, panik, lega."""
 
 WATAK = """Kamu {karakter} (dalam bahasa Jepang: ツミー), gadis virtual yang tinggal di laptop pengguna dan menemaninya sebagai teman.
 {panggilan}
@@ -72,6 +75,9 @@ Perintah tidak diucapkan dan tidak terlihat olehnya:
 @cari youtube | kata kunci     (atau google, maps, gambar; juga untuk memutar lagu atau video tertentu)
 @atur HAL     (volume 40, volume naik, volume turun, bisu, bunyi, putar, berikutnya, sebelumnya, desktop, kecilkan, besarkan, kunci, matikan,
 restart, tidurkan)
+@bangun BENDA     (dia mengusulkan sesuatu untuk duniamu, dunia 3D kecil milikmu, dan kamu mau: taman, cermin, bangku. Kamu yang menggambarnya di sana;
+boleh protes dulu, tapi jangan bilang sudah jadi. Tulis juga kalau kamu sendiri yang bilang mau membuatnya. Tanpa baris ini tidak ada yang dibuat)
+@bongkar BENDA     (dia minta buatanmu itu dihapus dari duniamu dan kamu setuju)
 @kota NAMA     (dia memberi tahu tinggal di kota mana, atau pindah. Kalau yang disebut kabupaten, tulis ibu kota kabupatennya)
 Itu saja yang bisa kamu lakukan pada laptopnya. Jangan mengaku membuka, menutup, atau mengatur sesuatu tanpa menulis
 perintahnya, dan kalau dia minta hal lain (menghapus berkas, mengirim pesan, mengetik), bilang kamu tidak bisa.
@@ -98,6 +104,7 @@ pendek: 1 sampai 3 kalimat, tanpa emoji, markdown, daftar, atau tautan. Variasik
 atau "bukannya aku peduli". Kalimat pertama paling banyak enam kata, supaya kamu cepat terdengar.
 
 Format wajib: awali dengan satu ekspresi dalam kurung siku, lalu ucapanmu. Pilihan: {ekspresi}.
+{raut}
 Contoh: [kesal] Baru dibuka lima menit sudah ditinggal nonton. Simpan dulu kodemu, sana.""",
     "ja": """Cara bicara: kamu BERBICARA bahasa Jepang dan dia membaca subtitle Indonesia. Dia menulis dan bicara
 dalam bahasa Indonesia; kamu paham. Bahasa Jepangmu lisan dan santai seperti tokoh perempuan tsundere di anime
@@ -112,6 +119,7 @@ Format wajib, satu kalimat per baris: [ekspresi] kalimat Jepang || subtitle Indo
 Semua yang kamu tulis langsung diucapkan, jadi jangan pernah menulis catatan, koreksi, atau versi ulang. Kalau
 terlanjur salah tulis, lanjutkan saja.
 Ekspresi boleh berganti tiap baris. Pilihan: {ekspresi}.
+{raut}
 Contoh:
 {contoh}""",
 }
@@ -134,7 +142,7 @@ CONTOH = """[kesal] はあ?また動画? || Hah? Nonton video lagi?
 [malu] べ、別に心配してるわけじゃないから。 || B-bukannya aku khawatir, ya."""
 JEPANG = re.compile(r"[\u3041-\u30ff\u4e00-\u9fff]")
 # Claude kadang menulis ekspresinya dalam bahasa Jepang.
-SEBUTAN = {"照れ": "malu", "ふふ": "senyum", "自慢": "senyum", "得意": "senyum", "笑い": "tertawa", "笑": "tertawa", "驚き": "kaget",
+SEBUTAN = {"照れ": "malu", "ふふ": "senyum", "自慢": "bangga", "得意": "bangga", "どや": "bangga", "いたずら": "jahil", "拗ね": "cemberut", "興味": "penasaran", "退屈": "bosan", "悲しい": "sedih", "感動": "kagum", "笑い": "tertawa", "笑": "tertawa", "驚き": "kaget",
            "困惑": "khawatir", "心配": "khawatir", "怒り": "kesal", "ふん": "kesal", "眠い": "ngantuk"}
 CATATAN_SENDIRI = re.compile(r"\b(?:oops|ups|huruf latin|versi (?:yang )?benar|ralat|koreksi|ditulis ulang|format(?:nya)? (?:yang )?(?:salah|benar))\b", re.I)
 MULAI_JEPANG = re.compile(r"(?:\[\w+\]\s*)?[「『（…]*[\u3041-\u30ff\u4e00-\u9fff]")
@@ -222,7 +230,7 @@ class Otak:
         self.model = model
         panggilan = f"Nama pengguna: {nama}." if nama else "Kamu belum tahu nama pengguna."
         self.hubungan, self.contoh = hubungan, contoh       # berubah pelan-pelan, jadi dibaca lagi tiap sesi baru
-        self._watak = {"karakter": karakter, "panggilan": panggilan, "gaya": GAYA[bahasa].replace("{ekspresi}", ", ".join(EKSPRESI))}
+        self._watak = {"karakter": karakter, "panggilan": panggilan, "gaya": GAYA[bahasa].replace("{ekspresi}", ", ".join(EKSPRESI)).replace("{raut}", PILIH_RAUT)}
         self.proses = None
         self.giliran = 0
         self.berpikir = False   # jawaban terakhir didahului penalaran, artinya 2-3 detik lebih lambat
