@@ -21,6 +21,7 @@ const GENGGAM = 205, PUDAR = 1500, PUSING = 3.4, NGAMBEK = 7;
 const RUMPUN = { suka: "senyum", jahil: "senyum", bangga: "senyum", cemberut: "kesal", kagum: "kaget", penasaran: "netral", bosan: "netral", sinis: "kesal", sedih: "khawatir", panik: "kaget", kedip: "senyum", melet: "kesal", bengong: "netral", lega: "senyum" };      // raut turunan -> raut dasarnya, sama dengan ekspresi.json
 const RAUT = ["netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk", ...Object.keys(RUMPUN)];
 const TERPEJAM = ["tertawa", "elus", "pusing", "bangga", "melet", "lega"];
+const MERAJUK = [["sinis", "cemberut", "malu", "bengong"], ["cemberut", "kesal", "sinis", "cemberut"]];        // mulai luluh, dan ngambek penuh
 const SANTAI = { buku: ["penasaran", null, "kagum", null], teh: ["lega", null, "suka"], musik: ["suka", "senyum", "lega"], boneka: ["suka", "jahil", "senyum"], biasa: [null, null, "penasaran", null, "bengong", null, "jahil", null, "bosan"] };
 
 export const acakBiasa = {
@@ -37,7 +38,7 @@ export class GerakChibi {
       acak, lantai, skala, x, z: 0, vz: 0, vx: 0, arah: -1, t: 0, fase: 0, sejak: 0, keadaan: "diam", sampai: 2, tujuan: x, nama: "netral",
       sibuk: false, mauTidur: false, tetap: false, mulut: 0, tarik: 0, laju: 0, pegas: [0, 0], kedip: [-9, 1.5], kursor: x, hentak: -9, pejam: 0,
       hadap: 0, lihat: [0, 0], pandang: [0, 0], balik: -9, atap: [], alas: null, abaikan: null, rencana: null, goyah: 0, guncang: 1100, kejadian: [],
-      dielus: false, terbentur: false, pusing: -1, ngambek: -1, hati: 0, ditinggal: false, sapa: false, gayaElus: null, kegiatan: null, kegiatanLalu: null,
+      dielus: false, terbentur: false, pusing: -1, ngambek: -1, hati: 0, merajuk: 0, ditinggal: false, sapa: false, gayaElus: null, kegiatan: null, kegiatanLalu: null,
       barang: 0, sisi: [], tempat: null, tahap: "keluar", tahapSampai: 0, intipan: 0, geseran: 0, dipergoki: -99, dinding: 1, puncak: 0, bola: null, tendang: -9,
       langit: 0, kursorZ: 9999,
     });
@@ -220,6 +221,7 @@ export class GerakChibi {
     const pilihan = { sebal: ["tolak", "tolak", "tersipu"], biasa: ["tersipu", "goyang", "buang_muka"], senang: ["tersipu", "goyang", "manja", "lompat"] }[this.suasana];
     const lain = pilihan.filter((p) => p !== this.gayaElus);
     this.gayaElus = this.acak.choice(lain.length ? lain : pilihan);
+    if (this.merajuk) this.gayaElus = this.merajuk > 1 ? "tolak" : "tersipu";
     this.rasakan(.22);
     if (this.gayaElus === "tolak") this.hentak = this.balik = this.t;
     else if (this.gayaElus === "buang_muka") this.balik = this.t;
@@ -373,7 +375,7 @@ export class GerakChibi {
       if (k !== "duduk" && k !== "tepi") this.ganti(this.alas ? "tepi" : "duduk");
     } else if (this.ngambek > this.t && berjalan && !this.tetap) {
       if ((this.tujuan - this.x) * this.arah <= 0 && this.t - this.sejak > .05) this.ganti("diam");
-    } else if ((this.ngambek > this.t || (this.hati < -.35 && !this.sibuk)) && k === "diam" && !this.tetap && !this.mauTidur && this.t - this.sejak > .4 && abs(this.kursor - this.x) < 190 * s) this.kabur();
+    } else if ((this.ngambek > this.t || (this.hati < -.35 && !this.sibuk && !this.merajuk)) && k === "diam" && !this.tetap && !this.mauTidur && this.t - this.sejak > .4 && abs(this.kursor - this.x) < 190 * s) this.kabur();
     else if (this.bola && !this.tetap && !this.dielus && this.kejar()) return;
     else if (this.dielus && (berjalan || k === "rebah" || k === "meja")) this.ganti("diam");
     else if (this.dielus) this.sampai = max(this.sampai, this.t + 1.5);
@@ -417,6 +419,7 @@ export class GerakChibi {
     dt = jepit(dt, 0, .05);
     const t = (this.t += dt), s = this.skala;
     this.hati *= exp(-dt / PUDAR);
+    if (this.merajuk) this.hati = this.merajuk > 1 ? min(this.hati, -.7) : jepit(this.hati, -.3, .1);
     this.putuskan();
     if (this.keadaan === "intip") this.intip(dt);
     let k = this.keadaan;
@@ -472,7 +475,7 @@ export class GerakChibi {
     else if (k === "panjat") tuju = .9 * this.dinding;
     else if (this.dielus && (this.gayaElus === "tolak" || this.gayaElus === "buang_muka")) tuju = dekat > 0 ? -.95 : .95;
     else if (this.pusing > t || this.dielus) tuju = 0;
-    else if (t - this.balik < 2.2 || this.ngambek > t) tuju = dekat > 0 ? -.95 : .95;
+    else if (t - this.balik < 2.2 || this.ngambek > t || (this.merajuk > 1 && !this.kegiatan)) tuju = dekat > 0 ? -.95 : .95;
     else tuju = this.mauTidur ? 0 : dekat * .45;
     this.hadap += (tuju - this.hadap) * (1 - exp(-dt * 11));
     let lihat = this.mauTidur || k in LANGKAH ? [0, 0] : [dekat * 3.5, jepit(this.pandang[1], -1, 1) * 3], minum = 0;
@@ -550,10 +553,11 @@ export class GerakChibi {
     else if (k === "diseret" || k === "jatuh") rambut += 9 * sin(t * 7) - this.tarik * 5;
     let raut = this.pusing > t && k !== "diseret" ? "pusing" : this.dielus && k !== "diseret" ? (this.gayaElus === "tolak" ? "kesal" : "elus") : this.ngambek > t ? "kesal" : this.nama;
     if (raut === "netral" && !this.sibuk) {
-      if (this.hati < -.35) raut = "kesal";
+      if (this.merajuk) raut = MERAJUK[this.merajuk > 1 ? 1 : 0][Math.floor(t / 5) % 4];
+      else if (this.hati < -.35) raut = "kesal";
       else if (this.hati > .35 || this.bola || this.kegiatan === "musik" || this.kegiatan === "boneka") raut = "senyum";
       if (k === "intip") raut = "jahil";
-      else if (raut !== "kesal" && !this.bola && !this.mauTidur) {
+      else if (raut !== "kesal" && !this.merajuk && !this.bola && !this.mauTidur) {
         const daftar = SANTAI[this.kegiatan] ?? SANTAI.biasa;
         raut = daftar[Math.floor(t / 5) % daftar.length] ?? raut;
       }

@@ -124,6 +124,7 @@ class Batin:
     def __init__(self, berkas, jam=datetime.now, kenangan=None):
         self.berkas, self.jam, self.kenangan = berkas, jam, kenangan
         self.sahabat = None     # pikirannya tentang pengguna, dipasang server
+        self.ganjalan = None    # perasaan yang belum diselesaikan, dipasang server; mengalahkan suasana hati yang lain
         self.d = self._kosong()
         self.gagal = 0
         try:
@@ -173,8 +174,14 @@ class Batin:
     # --- rasa
     @property
     def rasa(self):
+        return self._suasana()[0]
+
+    def _suasana(self):
+        """(suasana hati, sebabnya). Yang belum diselesaikan bertahan; selebihnya pudar sendiri."""
+        if self.ganjalan and (x := self.ganjalan.suasana):
+            return x
         r = self.d["rasa"]
-        return r["apa"] if r and self._sejak(r["kapan"]) < self.PUDAR * 60 else "tenang"
+        return (r["apa"], r["sebab"]) if r and self._sejak(r["kapan"]) < self.PUDAR * 60 else ("tenang", "")
 
     def terasa(self, apa, sebab):
         """Suasana hati berubah seketika karena perlakuan nyata, tanpa menunggu renungan berikutnya."""
@@ -488,10 +495,10 @@ class Batin:
 
     # --- untuk Claude dan untuk dilihat pengguna
     def untuk_otak(self):
-        d, k, rasa = self.d, self.d["kegiatan"], self.rasa
-        if not (d["rasa"] or k or d["pendirian"]):
+        d, k, (rasa, sebab) = self.d, self.d["kegiatan"], self._suasana()
+        if not (sebab or d["rasa"] or k or d["pendirian"]):
             return ""
-        isi = [f"Suasana hatimu: {rasa}{', karena ' + d['rasa']['sebab'] if d['rasa'] and rasa == d['rasa']['apa'] else ''}. Biarkan terasa di nada bicaramu, jangan diumumkan."]
+        isi = [f"Suasana hatimu: {rasa}{', karena ' + sebab if sebab else ''}. Biarkan terasa di nada bicaramu, jangan diumumkan."]
         if k:
             isi.append(f"Kesibukanmu sendiri: {k['nama']}. Terakhir: {k['catatan'][-1]}.")
         if d["pendirian"]:
@@ -535,7 +542,7 @@ class Batin:
 
     def daftar(self):
         d, k = self.d, self.d["kegiatan"]
-        baris = [{"id": "rasa", "teks": f"Lagi {self.rasa}: {d['rasa']['sebab']}"}] if d["rasa"] and self.rasa == d["rasa"]["apa"] else []
+        baris = [{"id": "rasa", "teks": f"Lagi {self.rasa}: {d['rasa']['sebab']}"}] if d["rasa"] and self._suasana() == (d["rasa"]["apa"], d["rasa"]["sebab"]) else []
         diri = d["diri"]
         baris.append({"teks": f"Energi {diri['energi']:.0f}%, penasaran {diri['penasaran']:.0f}%, jahil {diri['jahil']:.0f}%, ingin mengobrol {diri['sosial']:.0f}% (simulasi, bukan emosi sungguhan)"})
         if (r := d["rencana"]) and r["apa"] != BEBAS:

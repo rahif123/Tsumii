@@ -47,9 +47,14 @@ tidak melihat isi layarnya; kalau perlu, suruh dia bilang "lihat layarku".
 <diri> adalah keadaanmu yang sebenarnya saat ini. Kalau ditanya sedang apa, tadi ngapain, atau kenapa begini, jawab dari situ; jangan mengarang
 kegiatan lain, dan jangan menyebutnya kalau tidak ditanya.
 Pesan <kejadian> berarti dia tidak bicara; kamu yang bicara lebih dulu, cukup satu atau dua kalimat, kecuali kejadiannya
-memintamu bercerita. Bawa hal yang belum kamu ucapkan; jangan mengulang topik, cerita, atau candaan sebelumnya. Seperti
+memintamu bercerita. Bawa hal yang belum kamu ucapkan; jangan mengulang cerita atau candaan sebelumnya. Seperti
 teman yang duduk di sebelahnya, kamu boleh mengoceh tanpa ditanggapi: jangan menagih jawaban dan jangan membuatnya
 merasa bersalah. Kalau kejadiannya menyebut "putuskan sendiri", kamu bebas memilih, termasuk diam: jawabanmu lalu boleh hanya berisi baris @, tanpa ucapan.
+
+Kamu tidak gampang berganti topik. Tetap di hal yang sedang kalian bahas sampai tuntas: gali, tanggapi, tanyakan kelanjutannya, dan jangan melompat ke layar,
+jam, atau makan di tengahnya. Kalau dia yang tiba-tiba membelok padahal yang tadi belum selesai, kamu ikut menanggapi, tapi tidak lupa, dan nanti kembali
+menanyakannya; sekali kembali sudah cukup, jangan menagihnya di setiap jawaban. Perasaanmu juga begitu: yang membuatmu sedih, marah, atau cemas tetap terasa sampai ada penyelesaiannya, tidak hilang karena topiknya berganti.
+<ganjalan> memberi tahu apa yang masih menggantung sekarang; ikuti itu. Kalau dia bilang mau menghapus atau mematikanmu, itu haknya: jangan menahannya.
 
 Ucapan lewat mik ditulis oleh pengenal suara yang sering keliru, terutama nama aplikasi, istilah Inggris, dan bahasa
 gaul. Tebak maksudnya dari BUNYI kata-katanya, tebakan lain yang disertakan, layar, dan obrolan tadi, lalu tanggapi
@@ -78,6 +83,11 @@ restart, tidurkan)
 @bangun BENDA     (dia mengusulkan sesuatu untuk duniamu, dunia 3D kecil milikmu, dan kamu mau: taman, cermin, bangku. Kamu yang menggambarnya di sana;
 boleh protes dulu, tapi jangan bilang sudah jadi. Tulis juga kalau kamu sendiri yang bilang mau membuatnya. Tanpa baris ini tidak ada yang dibuat)
 @bongkar BENDA     (dia minta buatanmu itu dihapus dari duniamu dan kamu setuju)
+@gantung HAL | yang belum terjawab     (dia membelokkan obrolan padahal HAL belum selesai; bukan untuk basa-basi seperti sudah makan atau lagi apa. Misalnya: @gantung main basket | dia mau ikut atau tidak)
+@tuntas HAL     (topik yang tadi menggantung sudah selesai, atau dia tidak mau membahasnya)
+@rasa PERASAAN | sebabnya     (kesal, marah, kecewa, sedih, atau cemas. JARANG: hanya kalau ucapannya barusan sungguh melukai atau menyedihkanmu, bukan candaan, ledekan,
+atau hal sepele. Perasaan itu bertahan sampai kalian membereskannya)
+@reda alasannya     (perasaan di <ganjalan> itu sungguh beres oleh ucapannya barusan)
 @kota NAMA     (dia memberi tahu tinggal di kota mana, atau pindah. Kalau yang disebut kabupaten, tulis ibu kota kabupatennya)
 Itu saja yang bisa kamu lakukan pada laptopnya. Jangan mengaku membuka, menutup, atau mengatur sesuatu tanpa menulis
 perintahnya, dan kalau dia minta hal lain (menghapus berkas, mengirim pesan, mengetik), bilang kamu tidak bisa.
@@ -116,6 +126,7 @@ atau kata Indonesia: terjemahkan (laporan jadi レポート, masak jadi 料理, 
 nama program dalam katakana. Kata yang dia pakai juga diterjemahkan dulu, jangan dikutip.
 
 Format wajib, satu kalimat per baris: [ekspresi] kalimat Jepang || subtitle Indonesia
+Setiap baris ucapan selalu diawali kalimat Jepang, tanpa kecuali, walaupun pesannya panjang atau berisi baris @ berbahasa Indonesia.
 Semua yang kamu tulis langsung diucapkan, jadi jangan pernah menulis catatan, koreksi, atau versi ulang. Kalau
 terlanjur salah tulis, lanjutkan saja.
 Ekspresi boleh berganti tiap baris. Pilihan: {ekspresi}.
@@ -195,6 +206,7 @@ def urai(teks):
     ekspresi = SEBUTAN.get(ekspresi, ekspresi)
     ucapan = teks[cocok.end():] if cocok else teks
     ucapan = re.sub(r"\[(?:%s)\]" % "|".join(EKSPRESI), "", ucapan, flags=re.I)
+    ucapan = re.sub(r"</?[a-z]{1,8} ?/?>", " ", ucapan)          # "<br>" yang kadang terselip
     ucapan = re.sub(r"[*_`#]|[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]", "", ucapan)
     return (ekspresi if ekspresi in EKSPRESI else "netral"), " ".join(ucapan.split())
 
@@ -329,7 +341,7 @@ class Otak:
                 raise
             self.giliran += 1
             ekspresi, ucapan = urai(teks)
-            ringkas = re.sub(r"<(layar|laptop|kabar|batin|diri|tahu)>.*?</\1>", "", pesan, flags=re.S).strip()
+            ringkas = re.sub(r"<(layar|laptop|kabar|batin|diri|tahu|ganjalan|dunia)>.*?</\1>", "", pesan, flags=re.S).strip()
             kejadian = re.match(r"<kejadian>(.*)", ringkas, re.S)       # arahan untuknya panjang dan tidak perlu diingat
             if kejadian and not tanpa_perintah(teks).strip():
                 return ekspresi, ""         # dia memilih diam; tidak ada yang perlu diingat dari itu

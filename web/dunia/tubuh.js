@@ -203,10 +203,10 @@ class Tubuh {
     }
     if (d.dengar && !tidur) s.kz += .13;
     // menengok ke kamu, sejauh lehernya sanggup
-    if (kamera && !tidur && !["buku", "teropong", "kolam", "tengok", "langit", "ngambek", "gambar"].includes(d.kegiatan) || d.bicara && kamera) {
+    if (kamera && !tidur && !["buku", "teropong", "kolam", "tengok", "langit", "ngambek", "gambar", "tonton"].includes(d.kegiatan) || d.bicara && kamera) {
       const a = Math.atan2(kamera.x - d.x, kamera.z - d.z), b = ((((a - d.arah + PI) % (2 * PI)) + 2 * PI) % (2 * PI)) - PI;
-      if (abs(b) < 2.1 && d.laju < 2.5) { s.ky += jepit(b, -.85, .85) * (d.bicara ? 1 : .7); s.kx -= .1; }
-    }
+      if (abs(b) < 2.1 && d.laju < 2.5) { s.ky += jepit(b, -.85, .85) * (d.bicara ? 1 : .7) * (d.rajuk > 1 ? .45 : 1); s.kx -= .1; }
+    } else if (d.kegiatan === "tonton" && d.papan && !d.tujuan && d.rajuk < 2) { s.ky += -d.sisi * .35; s.kx -= .05; }        // ke kertasnya
     for (const [k, v] of Object.entries(s)) n[k] = k === "putar" ? v : (n[k] ?? v) + (v - (n[k] ?? v)) * (1 - exp(-dt * (["al", "ar", "y", "ayun"].includes(k) && d.laju > .1 || k === "ayun" ? 26 : 9)));
     // mendarat: badannya memendek sebentar
     if (this.jatuhLalu > .02 && atas <= 0) this.gepeng[1] = 2.6;

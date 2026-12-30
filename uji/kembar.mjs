@@ -14,7 +14,7 @@ g.langit = 1000;
 const lakukan = {
   atap: (a) => g.perbaruiAtap(a), sisi: (a) => (g.sisi = a), kursor: ([x, z]) => ([g.kursor, g.kursorZ] = [x, z]), goda: () => g.goda(), elus: (a) => ((g.dielus = a) ? g.mulaiDielus() : 0),
   seret: ([x, z]) => g.seret(x, z), jatuhkan: ([z, v]) => g.jatuhkan(z, v), sibuk: (a) => (g.sibuk = a), tidur: (a) => (g.mauTidur = a), ditinggal: (a) => (g.ditinggal = a), tetap: (a) => (g.tetap = a),
-  bola: (a) => (g.bola = a && new Bola(...a, .5)), ikut: ([x, z]) => g.ikut(x, z, 1 / 60), ekspresi: (a) => g.ekspresi(a, true), hati: (a) => (g.hati = a), gantung: () => g.alas && g.keadaan !== "intip" && g.ganti("gantung"), panjat: (a) => !g.alas && !g.diUdara && g.keadaan !== "intip" && g.panjat(a),
+  bola: (a) => (g.bola = a && new Bola(...a, .5)), ikut: ([x, z]) => g.ikut(x, z, 1 / 60), ekspresi: (a) => g.ekspresi(a, true), hati: (a) => (g.hati = a), merajuk: (a) => (g.merajuk = a), gantung: () => g.alas && g.keadaan !== "intip" && g.ganti("gantung"), panjat: (a) => !g.alas && !g.diUdara && g.keadaan !== "intip" && g.panjat(a),
 };
 const hasil = [];
 for (let i = 0; i < langkah; i++) {

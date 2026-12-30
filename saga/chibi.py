@@ -35,6 +35,7 @@ GENGGAM = 205.                      # tinggi tangannya dari telapak kaki saat be
 PUDAR = 1500.                       # suasana hatinya kembali biasa kira-kira dalam waktu ini (detik)
 GUNCANG = 1100.                     # jendela yang digeser lebih cepat dari ini membuatnya terpeleset
 TERPEJAM = ("tertawa", "elus", "pusing", "bangga", "melet", "lega")      # matanya memang sudah tertutup, jadi tidak berkedip
+MERAJUK = ("sinis", "cemberut", "malu", "bengong"), ("cemberut", "kesal", "sinis", "cemberut")        # mulai luluh, dan ngambek penuh
 # Raut mukanya selagi santai, bergantian tiap lima detik; None = menurut suasana hatinya
 SANTAI = {"buku": ("penasaran", None, "kagum", None), "teh": ("lega", None, "suka"), "musik": ("suka", "senyum", "lega"), "boneka": ("suka", "jahil", "senyum"), None: (None, None, "penasaran", None, "bengong", None, "jahil", None, "bosan")}
 PUSING, NGAMBEK = 3.4, 7.           # detik
@@ -68,6 +69,7 @@ class GerakChibi:
         self.kejadian = []                      # yang perlu diketahui orang luar: "jatuh", "pusing"
         self.dielus = self.terbentur = False
         self.pusing = self.ngambek = -1.0       # berlangsung sampai saat ini
+        self.merajuk = 0                        # 0 tidak, 1 mulai luluh, 2 ngambek sampai dibujuk (ganjalan.py); chibi web selalu 0
         self.hati = 0.0                         # -1 sebal .. 1 senang, menurut perlakuan yang diterimanya
         self.ingin = None                       # kegiatan yang sedang cocok dengan keadaan batinnya (batin.py); chibi web selalu None
         self.akrab = 1                          # 0 canggung .. 3 sangat akrab (akrab.py); chibi web selalu 1
@@ -268,6 +270,8 @@ class GerakChibi:
         if self.suasana == "biasa":
             pilihan = (("tersipu", "buang_muka"), pilihan, (*pilihan, "manja"), (*pilihan, "manja", "lompat"))[self.akrab]
         self.gaya_elus = self.acak.choice([p for p in pilihan if p != self.gaya_elus] or pilihan)
+        if self.merajuk:
+            self.gaya_elus = "tolak" if self.merajuk > 1 else "tersipu"
         self.rasakan(.22)
         if self.gaya_elus == "tolak":
             self.hentak = self.balik = self.t
@@ -480,7 +484,7 @@ class GerakChibi:
         elif self.ngambek > self.t and k in ("jalan", "lari") and not self.tetap:
             if (self.tujuan - self.x) * self.arah <= 0 and self.t - self.sejak > .05:
                 self.ganti("diam")
-        elif (self.ngambek > self.t or self.hati < -.35 and not self.sibuk) and k == "diam" and not self.tetap and not self.mau_tidur and self.t - self.sejak > .4 and abs(self.kursor - self.x) < 190 * self.skala:
+        elif (self.ngambek > self.t or self.hati < -.35 and not self.sibuk and not self.merajuk) and k == "diam" and not self.tetap and not self.mau_tidur and self.t - self.sejak > .4 and abs(self.kursor - self.x) < 190 * self.skala:
             self.kabur()
         elif self.bola and not self.tetap and not self.dielus and self._kejar():
             pass
@@ -563,6 +567,8 @@ class GerakChibi:
         dt = jepit(dt, 0, .05)
         self.t = t = self.t + dt
         self.hati *= math.exp(-dt / PUDAR)
+        if self.merajuk:                        # tidak pudar sendiri
+            self.hati = min(self.hati, -.7) if self.merajuk > 1 else jepit(self.hati, -.3, .1)
         self._putuskan()
         if self.keadaan == "intip":
             self._intip(dt)
@@ -626,7 +632,7 @@ class GerakChibi:
             tuju = -.95 if dekat > 0 else .95
         elif self.pusing > t or self.dielus:
             tuju = 0.
-        elif t - self.balik < 2.2 or self.ngambek > t:
+        elif t - self.balik < 2.2 or self.ngambek > t or self.merajuk > 1 and not self.kegiatan:
             tuju = -.95 if dekat > 0 else .95
         else:
             tuju = 0. if self.mau_tidur else dekat * .45
@@ -727,13 +733,15 @@ class GerakChibi:
             rambut += 9 * math.sin(t * 7) - self.tarik * 5
         raut = "pusing" if self.pusing > t and k != "diseret" else ("kesal" if self.gaya_elus == "tolak" else "elus") if self.dielus and k != "diseret" else "kesal" if self.ngambek > t else self.nama
         if raut == "netral" and not self.sibuk:
-            if self.hati < -.35:
+            if self.merajuk:
+                raut = MERAJUK[self.merajuk > 1][int(t / 5) % 4]
+            elif self.hati < -.35:
                 raut = "kesal"
             elif self.hati > .35 or self.bola or self.kegiatan in ("musik", "boneka"):
                 raut = "senyum"
             if k == "intip":
                 raut = "jahil"
-            elif raut != "kesal" and not self.bola and not self.mau_tidur:
+            elif raut != "kesal" and not self.merajuk and not self.bola and not self.mau_tidur:
                 daftar = SANTAI.get(self.kegiatan, SANTAI[None])
                 raut = daftar[int(t / 5) % len(daftar)] or raut
         if isyarat == "menguap":

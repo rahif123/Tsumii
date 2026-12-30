@@ -50,6 +50,8 @@ SERUAN = {
     "nyanyi": [("な、なによ、聴いてたの？", "A-apa? Kamu dengerin?!", "malu"), ("べ、別に練習してたわけじゃないから。", "B-bukannya aku latihan, ya.", "malu"),
                ("ふふん、うまいでしょ。", "Hehe. Bagus, kan?", "senyum")],
     "tolak": [("今さら撫でても、許さないんだから。", "Baru sekarang ngelus? Belum kumaafin.", "kesal"), ("さわらないで。まだ怒ってるの。", "Jangan pegang. Aku masih marah.", "kesal")],
+    "ngambek": [("もういい。話しかけないで。", "Udah, cukup. Jangan ajak aku ngomong.", "cemberut"), ("本気で怒ってるんだからね。", "Aku beneran marah, tau.", "kesal"), ("謝るまで、許さないから。", "Nggak kumaafin sebelum kamu minta maaf.", "cemberut")],
+    "luluh": [("……しょうがないわね。今回だけよ。", "...Ya udah deh. Kali ini aja, ya.", "malu"), ("もう怒ってない。……次はないからね。", "Aku udah nggak marah. ...Tapi jangan diulangi.", "malu")],
     "intip": [("ひゃっ、見つかった！", "Hyaa, ketahuan!", "kaget"), ("み、見てないわよ！", "A-aku nggak ngintip, kok!", "malu")],
     "panggil": [("なに？", "Apa?", "netral"), ("ん、呼んだ？", "Hm, manggil aku?", "kaget"), ("なによ、聞いてるわよ。", "Apa sih, aku dengerin kok.", "senyum"),
                 ("べ、別に、待ってたわけじゃないから。なに？", "B-bukannya aku nungguin dipanggil. Apa?", "malu")],

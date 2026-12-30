@@ -930,11 +930,13 @@ class Pojok:
         bagian = (("Buku harian Tsumii (rahasia, katanya)", "diari", "Belum ada. Dia menulis tiap malam sesudah kamu cukup lama di laptop."),)
         if d.get("hanya") != "diari":
             bagian = (("Hubungan kalian", "akrab", ""),
+                      ("Yang masih mengganjal baginya", "ganjalan", "Tidak ada."),
                       ("Pikiran diam-diamnya tentangmu", "sahabat", "Belum ada. Dia memikirkannya sesudah kalian mengobrol."),
                       ("Kenangan kalian berdua", "kenangan", "Belum ada. Dia menyimpan kejadian yang berarti, bukan semua obrolan."),
                       ("Yang dipelajari Tsumii tentang manusia", "belajar", "Belum ada. Dia belajar paling banyak dua topik sehari, saat kalian sedang diam."),
                       ("Kehidupan Tsumii sendiri", "batin", "Belum ada. Beri dia waktu untuk memikirkan hidupnya."),
                       ("Yang dia bangun di dunianya", "bangunan", "Belum ada. Kalau dunianya dibuka, dia akan membangun sesuatu sendiri."),
+                      ("Gambar kertasmu di dunianya", "gambaran", "Tidak ada. Yang kamu gambar sekarang menjadi benda; lihat bagian buatannya."),
                       ("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
                       ("Yang kuingat tentangmu", "catatan", "Belum ada. Ceritakan sesuatu tentang dirimu."),
                       ("Lama kegiatanmu", "harian", "Belum ada."), *bagian)
@@ -1039,8 +1041,11 @@ class Pojok:
                 self.badan_lalu = None                              # pulang: keadaannya di desktop dilaporkan lagi
             self.di_dunia = bool(d.get("di_dunia"))
             self.gerak.akrab, self.gerak.ingin, self.mandiri = int(jepit(d.get("akrab", 1), 0, 3)), d.get("ingin"), d.get("mandiri")
+            lalu, self.gerak.merajuk = getattr(self.gerak, "merajuk", 0), int(jepit(d.get("ngambek") or 0, 0, 2)) if self.chibi else 0
+            if lalu and not self.gerak.merajuk:
+                self.gerak.hati = .4                                # sudah baikan
             self.isi_kamar, self.belajar, self.sahabat = d.get("kamar") or {}, d.get("belajar"), d.get("sahabat")
-            if (wajah := d.get("wajah", "netral")) != self.wajah:       # raut mukanya selagi diam mengikuti suasana hatinya
+            if (wajah := "netral" if self.gerak.merajuk else d.get("wajah", "netral")) != self.wajah:       # raut mukanya selagi diam mengikuti suasana hatinya
                 if not self.kini and self.gerak.nama == self.wajah:
                     self.gerak.ekspresi(wajah)
                 self.wajah = wajah

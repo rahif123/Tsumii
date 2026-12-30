@@ -24,12 +24,14 @@ export const HALANGAN = [...Object.values(TEMPAT).filter((t) => t.jari).map((t) 
 export const KEGIATAN = {
   buku: ["pohon", "duduk", 28, 60], teh: ["meja", "duduk", 22, 45], musik: ["gramofon", "goyang", 20, 40], boneka: ["pohon", "duduk", 16, 32], rebah: ["tenda", "rebah", 25, 55],
   tidur: ["tenda", "rebah", 60, 120], kolam: ["kolam", "jongkok", 14, 28], ayunan: ["ayunan", "ayun", 18, 40], tengok: [null, "jongkok", 4, 6], kantuk: [null, "kantuk", 26, 50], langit: [null, "dongak", 7, 10], sembunyi: ["pohon", "sembunyi", 9, 15], ngambek: [null, "ngambek", 8, 14], menjauh: [null, "berdiri", 3, 6], diam: [null, "berdiri", 4, 8], teropong: ["teropong", "intip", 12, 24],
-  gambar: [null, "gambar", 600, 600], buatan: [null, "berdiri", 14, 30],
+  gambar: [null, "gambar", 600, 600], buatan: [null, "berdiri", 14, 30], tonton: [null, "berdiri", 900, 900],
   batu: ["kolam", "berdiri", 1, 2], kupu: [null, "berdiri", 9, 16], jalan: [null, "berdiri", 2, 6], dekati: [null, "berdiri", 5, 11], berputar: [null, "putar", 2.4, 2.4], regang: [null, "regang", 2.6, 2.6],
 };
 // Memakai buatannya sendiri: cara -> pose. Yang "duduk" naik ke dudukannya.
 const CARA = { duduk: "duduk", jongkok: "jongkok", lihat: "berdiri", sentuh: "berdiri", dongak: "dongak", goyang: "goyang", bercermin: "berdiri" };
 export const SENDIRI = { jalan: 4, kolam: 2, kantuk: .8, ayunan: 1.5, langit: 1.2, diam: 2, kupu: 3, dekati: 3, buku: 2, teh: 1.5, musik: 1.5, boneka: 1, teropong: 1, batu: 2, berputar: .7, regang: .7, rebah: .5 };
+// Yang belum diselesaikan mengubah pilihannya: ngambek berarti menyendiri membelakangimu, murung berarti melamun.
+const MERAJUK = { ngambek: 6, menjauh: 1.5, sembunyi: 1, kolam: 1.2, langit: .7, diam: 1 }, MURUNG = { kolam: 3, langit: 2.5, rebah: 1.5, ayunan: 1, diam: 1.5, ngambek: 0 };
 export const GERAK = ["lompat", "putar", "regang", "angguk", "geleng", "lambai", "tunjuk", "hentak", "sembunyi_muka", "bersin", "miring", "sentuh", "mundur", "mengintip"];
 export const LAMA_GERAK = { lompat: .7, putar: 1.1, regang: 2.4, angguk: 1.3, geleng: 1.4, lambai: 2, tunjuk: 2.2, hentak: 1.3, sembunyi_muka: 2.6, bersin: 1.7, miring: 2, sentuh: 1.8, mundur: .8, mengintip: 2.2 };
 
@@ -51,22 +53,30 @@ export class Laku {
     this.malam = this.mengantuk = false;
     this.buatan = []; this.benda = null;                 // yang dibangunnya sendiri, dan yang sedang digambar atau dipakai
     this.halangan = HALANGAN; this.alas = 0; this.lanjut = null;    // alas: tinggi dudukan yang sedang dinaikinya
+    this.rajuk = 0; this.murung = false;                 // 0 tidak, 1 mulai luluh, 2 ngambek sampai dibujuk
+    this.papan = null; this.sisi = 1;                    // bidang tempat kamu sedang menggambar: { x, z, arah, lebar, aktif }, dan di sisi mana dia menemani
+    this.kuda = null; this.tembus = -1; this.buntu = 0;  // kuda-kuda dari versi lama; sampai kapan dia sedang melompati benda yang mengurungnya
     this.lalu = []; this.macet = 0; this.dekat_lalu = 1e9; this.putar_sisi = 1;
     this.siap = [];                                      // yang perlu diketahui halaman: "sampai", "mulai", "cebur"
   }
 
-  // Yang sudah berdiri di dunianya: [{ id, x, z, arah, maju, rancangan: { jari, pakai } }]
+  // Yang sudah berdiri di dunianya: [{ id, x, z, arah, maju, oleh, rancangan: { jari, pakai, datar, tapak } }]
   aturBuatan(daftar) {
-    this.buatan = daftar; this.halangan = [...HALANGAN, ...daftar.map((b) => [b.x, b.z, b.rancangan.jari])];
+    this.buatan = daftar; this.halangan = [...HALANGAN, ...(this.kuda ? [[this.kuda.x, this.kuda.z, 1.5]] : []), ...daftar.flatMap((b) => this.tapak(b))];
     if (this.benda && !daftar.includes(this.benda)) { this.benda = null; this.alas = 0; if (["gambar", "buatan"].includes(this.kegiatan)) { this.bangun(); this.sampai = this.t; } }
+    if (!this.tujuan && !this.alas && !this.loncat && this.pose === "berdiri" && this.kegiatan !== "tonton" && this.halangan.some((h) => h[3] && hypot(h[0] - this.x, h[1] - this.z) < h[2] + .1)) this.mulai("jalan");      // ada yang ditaruh tepat di tempatnya berdiri
   }
+  // Yang tidak bisa ditembus dari sebuah benda. Gambarmu tipis, jadi yang menghalangi hanya bagian yang menyentuh tanah; yang rebah di tanah boleh diinjak.
+  tapak(b) { const { jari, datar, tapak } = b.rancangan, m = b.oleh ? 1 : 0; return datar ? [] : tapak ? tapak.map((x) => [b.x + x * cos(b.arah), b.z - x * sin(b.arah), .36, m]) : [[b.x, b.z, jari, m]]; }
+
+  aturPapan(p) { this.papan = p; this.aturBuatan(this.buatan); if (!p && this.kegiatan === "tonton") this.sampai = this.t; }
 
   // Lahan kosong untuk sesuatu selebar ini, sedekat mungkin dengan yang diinginkannya. null kalau dunianya sudah penuh.
   cariTempat(jari, dekat = null) {
     const t = TEMPAT[dekat], mau = t ? [t.x, t.z] : dekat ? this.buatan.filter((b) => b.id === dekat).map((b) => [b.x, b.z])[0] : null, putar = this.acak() * 6; let baik = null, nilai = 1e9;
     for (let r = 0; r <= PULAU - jari - .1; r += .55) for (let i = 0, n = max(1, Math.round(r * 5)); i < n; i++) {
       const a = putar + i / n * 2 * PI, x = cos(a) * r, z = sin(a) * r, j = (p) => hypot(p[0] - x, p[1] - z);
-      if (this.halangan.some((h) => j(h) < h[2] + jari + 1.45) || SISAKAN.some((h) => j(h) < h[2] + jari) || Object.values(TEMPAT).some((p) => j(p.di) < jari + 1.1) || this.buatan.some((b) => j(this.depan(b)) < jari + .8)) continue;
+      if (this.halangan.some((h) => j(h) < h[2] + jari + 1.45) || SISAKAN.some((h) => j(h) < h[2] + jari) || Object.values(TEMPAT).some((p) => j(p.di) < jari + 1.1) || this.buatan.some((b) => j(this.depan(b)) < jari + .8 || (b.rancangan.datar || b.rancangan.tapak) && j([b.x, b.z]) < jari + b.rancangan.jari + .4)) continue;
       if (this.halangan.some((h) => hypot(h[0] - x + sin(atan2(-x, -z)) * -(jari + 1), h[1] - z + cos(atan2(-x, -z)) * -(jari + 1)) < h[2] + .7)) continue;   // depannya harus bisa didatangi
       const n1 = (mau ? j(mau) : abs(r - 5.5) * .7) + this.acak() * 1.6 + (r < 2.6 ? 3 : 0); if (n1 < nilai) { nilai = n1; baik = { x, z, arah: r < .5 ? 0 : atan2(-x, -z) }; }
     }
@@ -74,7 +84,7 @@ export class Laku {
   }
 
   // Titik di sekeliling sebuah buatan. samping: sudut dari depannya.
-  depan(b, samping = 0, jauh = .95) { const a = b.arah + samping, r = b.rancangan.jari + jauh; return [b.x + sin(a) * r, b.z + cos(a) * r]; }
+  depan(b, samping = 0, jauh = .95) { const a = b.arah + samping, r = (b.rancangan.tapak ? min(1.4, b.rancangan.jari) : b.rancangan.jari) + jauh; return [b.x + sin(a) * r, b.z + cos(a) * r]; }
   kursi(b) { const [x, y, z] = b.rancangan.pakai.di, s = sin(b.arah), c = cos(b.arah); return [b.x + x * c + z * s, b.z - x * s + z * c, y]; }
 
   pilih(daftar) {
@@ -92,6 +102,7 @@ export class Laku {
     if (no) { dituju = this.buatan.find((b) => b.id === Number(no[1])); if (!dituju) return false; apa = dituju.maju < 1 ? "gambar" : "buatan"; }
     else if (apa === "gambar") { dituju = this.buatan.find((b) => b.maju < 1); if (!dituju) return false; }
     else if (apa === "buatan") { const jadi = this.buatan.filter((b) => b.maju >= 1); dituju = jadi[Math.floor(this.acak() * jadi.length)]; if (!dituju) return false; }
+    if (apa === "tonton" && !this.papan) return false;
     const k = KEGIATAN[apa] ?? KEGIATAN[apa = Object.keys(KEGIATAN).find((n) => KEGIATAN[n][0] === apa)];
     if (!k) return false;
     if (this.loncat?.ke[2]) { this.lanjut = [apa, lama, sasaran]; return true; }      // sedang naik ke dudukan: selesaikan dulu
@@ -106,6 +117,10 @@ export class Laku {
       this.ke(x + ((this.x - x) / j) * 1.05, z + ((this.z - z) / j) * 1.05, apa === "tengok" && j > 4);
     } else if (apa === "sembunyi") {                     // ke sisi pohon yang tidak terlihat olehmu, tapi rambutnya kelihatan
       const p = TEMPAT.pohon, a = atan2(p.x - this.kamera[0], p.z - this.kamera[1]) + (this.acak() < .5 ? -1 : 1) * .5; this.ke(p.x + sin(a) * (p.jari + .75), p.z + cos(a) * (p.jari + .75), true);
+    } else if (apa === "tonton") {                       // di sebelah bidangnya, tanpa menutupi gambarmu, di sisi yang kosong
+      const p = this.papan, c = cos(p.arah), s = sin(p.arah), dekat = (this.x - p.x) * c - (this.z - p.z) * s >= 0 ? 1 : -1; let baik = null, nilai = 1e9;
+      for (const q of [dekat, -dekat]) for (const maju of [.4, 1.3, 2.2]) for (const jauh of [.5, 1]) { const r = (p.lebar ?? 4) / 2 + jauh, x = p.x + c * q * r + s * maju, z = p.z - s * q * r + c * maju, n = (q === dekat ? 0 : 1.5) + maju + jauh + (hypot(x, z) > PULAU ? 20 : 0) + (this.halangan.some((h) => hypot(h[0] - x, h[1] - z) < h[2] + .5) ? 10 : 0); if (n < nilai) { nilai = n; baik = [x, z, q]; } }
+      this.sisi = baik[2]; this.ke(baik[0], baik[1], true);
     } else if (dituju) this.ke(...this.depan(dituju, apa === "gambar" ? .75 : dituju.rancangan.pakai.cara === "duduk" ? 0 : (this.acak() < .5 ? -1 : 1) * (dituju.rancangan.pakai.cara === "bercermin" ? .42 : .5)), this.acak() < .4);
     else if (k[0]) this.ke(...TEMPAT[k[0]].di, this.acak() < .22);
     else if (apa === "dekati") {
@@ -162,7 +177,10 @@ export class Laku {
   }
 
   _berikut() {
+    if (this.papan?.aktif) return this.mulai("tonton");
     if (this.mengantuk) return this.mulai("tidur");
+    if (this.rajuk > 1) { const c = { ...MERAJUK }; delete c[this.lalu.at(-1)]; const n = this.pilih(c); return this.mulai(n, n === "ngambek" ? 25 + this.acak() * 35 : 0); }
+    if (this.murung && this.acak() < .75) { const c = { ...MURUNG }; for (const n of this.lalu.slice(-2)) delete c[n]; return this.mulai(this.pilih(c)); }
     if (this.buatan.some((b) => b.maju < 1)) return this.mulai("gambar");        // yang belum selesai diteruskan dulu
     const jadi = this.buatan.length;
     const calon = { ...SENDIRI, teropong: this.malam ? 5 : .3, kupu: this.malam ? .5 : 3 };
@@ -204,11 +222,12 @@ export class Laku {
     if (this.tujuan && !(mengobrol && this.kegiatan !== "dekati" && !this.disuruh)) {
       const [gx, gz] = this.tujuan, dx = gx - this.x, dz = gz - this.z, j = hypot(dx, dz);
       if (j < .14) {
-        this.disuruh = false; this.siap.push("sampai");
+        this.disuruh = false; this.buntu = 0; this.siap.push("sampai");
         if (KEGIATAN[this.kegiatan][0] || this.sasaran || this.benda) this.duduki(); else { this.tujuan = null; this.sampai = t + this.lama; }
       } else {
         let ax = dx / j, az = dz / j;
-        for (const [hx, hz, hj] of this.halangan) {           // menyusuri pinggir benda, tidak menembusnya
+        for (const [hx, hz, hj, milikmu] of this.halangan) {           // menyusuri pinggir benda, tidak menembusnya
+          if (milikmu && t < this.tembus) { if (!this.y && hypot(this.x - hx, this.z - hz) < hj + 1) this.vy = 5; continue; }
           const ox = this.x - hx, oz = this.z - hz, o = hypot(ox, oz) || .01, aman = hj + BADAN + .55;
           if (o > aman || j < o - hj && j < .9) continue;
           const maju = -(ax * ox + az * oz) / o;
@@ -217,18 +236,20 @@ export class Laku {
           ax += (ox / o) * k * maju * 1.1 + (-oz / o) * sisi * k * 1.25; az += (oz / o) * k * maju * 1.1 + (ox / o) * sisi * k * 1.25;
         }
         hadap = atan2(ax, az); tuju = (this.lari ? 4.3 : 1.9) * jepit(j / .5, .35, 1);
-        if (j < this.dekat_lalu - .05) { this.dekat_lalu = j; this.macet = 0; } else if ((this.macet += dt) > 3.5) { this.putar_sisi *= -1; this.macet = 0; if (this.dekat_lalu !== 1e9 && this.acak() < .4) this._berikut(); this.dekat_lalu = 1e9; }
+        if (j < this.dekat_lalu - .05) { this.dekat_lalu = j; this.macet = 0; } else if ((this.macet += dt) > 3.5) { this.putar_sisi *= -1; this.macet = 0; if (++this.buntu > 1) { this.buntu = 0; this.tembus = t + j / 1.9 + 1.5; }        // terkurung barang-barangmu: dilompati saja
+          if (this.dekat_lalu !== 1e9 && this.acak() < .4) this._berikut(); this.dekat_lalu = 1e9; }
       }
     }
     if (hadap === null) {
       const [kx, kz] = this.kamera, ke_kamu = atan2(kx - this.x, kz - this.z), tempat = KEGIATAN[this.kegiatan]?.[0];
       if (this.benda && !this.tujuan && (this.alas || this.pose !== "goyang")) hadap = this.alas ? this.benda.arah + (mengobrol ? jepit(beda(ke_kamu, this.benda.arah), -.7, .7) : 0) : mengobrol && this.kegiatan === "buatan" ? ke_kamu : atan2(this.benda.x - this.x, this.benda.z - this.z);
       else if (this.sasaran && this.pose !== "berdiri") hadap = atan2(this.sasaran[0] - this.x, this.sasaran[1] - this.z);
+      else if (this.kegiatan === "tonton" && this.papan) hadap = this.papan.arah + this.sisi * (this.rajuk > 1 ? 1.9 : mengobrol ? -.3 : -.95);
       else if (this.pose === "ayun") hadap = 0;
       else if (this.pose === "ngambek") hadap = ke_kamu + PI * .8;
       else if (this.pose === "dongak") hadap = atan2(-6 - this.x, -14 - this.z);
       else if (this.pose !== "berdiri" && tempat && this.pose !== "goyang") hadap = atan2(TEMPAT[tempat].lihat[0] - this.x, TEMPAT[tempat].lihat[1] - this.z);
-      else hadap = ke_kamu;
+      else hadap = ke_kamu + (this.rajuk > 1 ? mengobrol ? .75 : 1.9 : 0);       // selagi ngambek dia tidak mau menatapmu lurus-lurus
       if (this.pose === "duduk" && mengobrol) hadap += jepit(beda(ke_kamu, hadap), -.7, .7);
     }
     const b = beda(hadap, this.arah);
@@ -239,7 +260,7 @@ export class Laku {
       this.x += sin(this.arah) * this.laju * dt; this.z += cos(this.arah) * this.laju * dt; this.fase += this.laju * dt * (this.lari ? 2.5 : 3.6);
     }
     if (!this.loncat && !this.alas && this.pose !== "ayun") {
-      for (const [hx, hz, hj] of this.halangan) { const ox = this.x - hx, oz = this.z - hz, o = hypot(ox, oz), perlu = hj + BADAN; if (o < perlu && o > .001) { this.x = hx + (ox / o) * perlu; this.z = hz + (oz / o) * perlu; } }
+      for (const [hx, hz, hj, milikmu] of this.halangan) { if (milikmu && t < this.tembus && this.tujuan) continue; let ox = this.x - hx, oz = this.z - hz, o = hypot(ox, oz); const perlu = hj + BADAN; if (o < .001) { ox = sin(this.arah) * .001; oz = cos(this.arah) * .001; o = .001; } if (o < perlu) { this.x = hx + (ox / o) * perlu; this.z = hz + (oz / o) * perlu; } }
       const r = hypot(this.x, this.z); if (r > PULAU) { this.x *= PULAU / r; this.z *= PULAU / r; }
     }
   }
@@ -260,7 +281,7 @@ export class Laku {
 
   // Tempat terdekat, dengan kata yang dipahami Claude.
   get di() {
-    if (this.benda && !this.tujuan) return `di dekat ${this.benda.nama} buatanmu`;
+    if (this.benda && !this.tujuan) return `di dekat ${this.benda.nama} ${this.benda.oleh ? "buatan temanmu" : "buatanmu"}`;
     const [n, t] = Object.entries(TEMPAT).map(([k, v]) => [hypot(this.x - v.x, this.z - v.z) - v.jari, v]).sort((a, b) => a[0] - b[0])[0];
     return n < 2.4 ? `di dekat ${t.sebut}` : "di tengah padang rumput";
   }
