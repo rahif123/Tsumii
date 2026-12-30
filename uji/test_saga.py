@@ -3697,6 +3697,92 @@ class GambaranUji(unittest.IsolatedAsyncioTestCase):
         for x in ("ngawur", None, 7, {}):
             await s.olah({"aksi": x, "id": x})
 
+    async def test_jahil_pada_barang_penggunanya(self):
+        s, ws, b = self.s, DuniaUji.Ws(), self.s.bangunan
+        s.klien = {ws}
+        s.dunia.masuk(ws)
+        kini = [datetime(2026, 12, 30, 15, 0)]
+        b.jam = lambda: kini[0]
+        s.mulai_bicara = mock.Mock(return_value=True)
+        usil = lambda **k: b.usil({"jahil": 100}, **k)
+        for _ in range(20):
+            self.assertIsNone(usil())                           # belum ada barangnya
+        lampu, pohon = b.taruh({"benda": "lampu", "x": 6, "z": -3, "arah": 1}), b.taruh({"benda": "pohon", "x": 0, "z": 3, "arah": 0})
+        self.assertIsNone(usil())                               # yang baru saja dibuat dibiarkan dulu
+        kini[0] += timedelta(minutes=5)
+        self.assertIsNone(usil(tenang=False))
+        x, apa, tempat = usil()
+        self.assertTrue(x in (lampu, pohon) and apa in ("hapus", "pindah") and tempat in bangunan.TEMPAT)
+        self.assertIsNone(usil())
+        lampu["kunci"] = pohon["kunci"] = True
+        self.assertFalse([1 for _ in range(30) if usil()])      # yang dikunci aman
+        lampu["kunci"] = pohon["kunci"] = False
+        n = 0
+        for _ in range(3000):
+            n += bool(usil())
+        self.assertEqual(n, b.ULAH - 1)                         # ada batasnya sehari
+
+        await s.berulah(lampu, "hapus", "tenda")
+        self.assertEqual(ws.isi[-1], {"jenis": "usil", "id": lampu["id"], "apa": "hapus", "dekat": "tenda"})
+        await s.usai_usil({"id": 99, "hasil": "selesai"})
+        self.assertIsNotNone(b.cari(lampu["id"]))
+        await s.usai_usil({"id": lampu["id"], "hasil": "selesai"})
+        self.assertIsNone(b.cari(lampu["id"]))
+        self.assertIn("menghapus lampu", s.mulai_bicara.call_args[0][0])
+        self.assertIn("dihapus Tsumii", str(b.daftar()))
+        b.d = bangunan.Bangunan(b.berkas, jam=b.jam).d          # tetap tersimpan sesudah aplikasinya dimatikan
+        self.assertIn("Sudah kamu kembalikan", await s.soal_barangnya("ih balikin lampuku!"))
+        balik = b.cari(lampu["id"])
+        self.assertEqual((balik["x"], balik["z"], balik["arah"], b.d["disita"]), (6, -3, 1, []))
+        self.assertEqual(await s.soal_barangnya("balikin dong"), "")
+
+        await s.berulah(pohon := b.bernama("pohon"), "pindah", "kolam")
+        await s.usai_usil({"id": pohon["id"], "hasil": "selesai", "x": 5, "z": 1, "arah": 2})
+        self.assertEqual((pohon["x"], pohon["z"]), (5, 1))
+        self.assertIn("ke dekat kolam ikan", s.mulai_bicara.call_args[0][0])
+        await s.olah({"aksi": "ambil", "id": pohon["id"]})
+        self.assertEqual((pohon["x"], pohon["z"], pohon["arah"]), (0, 3, 0))
+
+        await s.berulah(pohon, "hapus", "kolam")
+        self.assertIn("memergokimu", await s.soal_barangnya("heh jangan!"))
+        self.assertEqual(ws.isi[-1], {"jenis": "usil", "batal": True})
+        await s.usai_usil({"id": pohon["id"], "hasil": "selesai"})
+        self.assertIsNotNone(b.cari(pohon["id"]))               # sudah dibatalkan
+        await s.berulah(pohon, "hapus", "kolam")
+        await s.usai_usil({"id": pohon["id"], "hasil": "kepergok"})
+        self.assertIn("memergokimu", s.mulai_bicara.call_args[0][0])
+
+        self.assertIn("dikunci", await s.soal_barangnya("jangan hapus pohonku lagi ya"))
+        self.assertTrue(pohon["kunci"])
+        await s.berulah(pohon, "hapus", "kolam")
+        await s.usai_usil({"id": pohon["id"], "hasil": "selesai"})
+        self.assertIsNotNone(b.cari(pohon["id"]))
+        self.assertIn("tiga jam", await s.soal_barangnya("jangan jahil dong"))
+        kini[0] += timedelta(hours=1)
+        b.d["jatah"] = {}
+        self.assertFalse([1 for _ in range(30) if usil()])
+        kini[0] += timedelta(hours=3)
+        self.assertTrue([1 for _ in range(30) if usil()])
+        self.assertEqual(await s.soal_barangnya("jangan lupa makan"), "")
+
+        self.assertIn("kunci", s.turuti("@pindah pohon | tenda", "x"))
+        s.turuti("@pindah lampu | dekat kolam", "pindahin lampunya dong")
+        await asyncio.sleep(0)
+        self.assertEqual((ws.isi[-1]["apa"], ws.isi[-1]["dekat"], s.ulah["diminta"]), ("pindah", "kolam", True))
+        lampu = b.bernama("lampu")
+        for aman, pesan, jadi in (("2099", "makasih ya", False), ("2099", "pindahin lampunya", True), ("", "x", True)):
+            s.ulah, lampu["aman"] = None, aman
+            s.turuti("@pindah lampu | kolam", pesan)
+            await asyncio.sleep(0)
+            self.assertEqual(bool(s.ulah), jadi)
+        for x in ("", "naga | kolam", "lampu", "lampu | bulan"):
+            s.ulah = None
+            s.turuti("@pindah " + x, "x")
+            self.assertIsNone(s.ulah)
+        js = (server.AKAR / "web" / "dunia" / "laku.js").read_text("utf-8")
+        for nama, (px, pz) in bangunan.LETAK.items():
+            self.assertRegex(js, rf"{nama}:\s+\{{ x: {px:g}, z: {pz:g}\b")
+
     async def test_ikut_menggores(self):
         baca = server.baca_coretan
         self.assertEqual(baca("bintang | 80,20 | 15 | kuning"), {"jenis": "coretan", "bentuk": "bintang", "x": 80, "y": 20, "besar": 15, "warna": "kuning"})
@@ -3740,7 +3826,8 @@ class GambaranUji(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(shutil.which("node"), "perlu Node")
     def test_badannya_menonton_dan_menyendiri(self):
         h = json.loads(subprocess.run(["node", str(server.AKAR / "uji" / "papan.mjs"), "3"], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)
-        self.assertEqual((h["keluar"], h["rusak"], h["macet"], h["tidak_menemani"], h["tertinggal"], h["terkurung"], h["di_dalam"]), (0,) * 7, h)
+        self.assertEqual((h["keluar"], h["rusak"], h["macet"], h["tidak_menemani"], h["tertinggal"], h["terkurung"], h["di_dalam"], h["usil_gagal"], h["tidak_pulih"]), (0,) * 9, h)
+        self.assertGreater(h["usil"], 12)
         self.assertGreaterEqual(h["benda"], 40)
         self.assertGreater(h["ngambek"], .4)
         self.assertEqual(h["ceria"], 0)

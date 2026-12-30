@@ -7,11 +7,14 @@ import random
 import re
 import time
 
+from .bangunan import TEMPAT
+
 LAKU = {"buku": "membaca buku di bawah pohon", "teh": "minum teh", "musik": "mendengarkan piringan hitam sambil bergoyang", "boneka": "bermain dengan boneka kucing", "rebah": "rebahan",
         "tidur": "tidur di tenda", "kolam": "berjongkok melihat ikan", "ayunan": "main ayunan", "teropong": "mengintip teropong", "langit": "mendongak memandangi langit",
         "batu": "melompati batu-batu kolam", "kupu": "mengejar kupu-kupu", "sembunyi": "bersembunyi di balik pohon", "ngambek": "duduk membelakanginya karena sebal", "menjauh": "menjauh darinya",
         "kantuk": "terkantuk-kantuk", "tengok": "berjongkok memeriksa sesuatu di tanah", "dekati": "menghampirinya", "jalan": "jalan-jalan", "berputar": "berputar-putar", "regang": "meregangkan badan",
-        "gambar": "menggambar sesuatu yang baru untuk duniamu dengan pensil", "buatan": "menikmati buatanmu sendiri", "tonton": "menemaninya menggambar di duniamu", "diam": "berdiri santai"}
+        "gambar": "menggambar sesuatu yang baru untuk duniamu dengan pensil", "buatan": "menikmati buatanmu sendiri", "tonton": "menemaninya menggambar di duniamu",
+        "hapus": "diam-diam menghapus barang buatannya", "pindah": "memindahkan barang sesuka hatimu", "diam": "berdiri santai"}
 KE_BADAN = {"buku": "buku", "teh": "teh", "musik": "musik", "boneka": "boneka", "rebah": "rebah", "tidur": "tidur", "jalan": "jalan", "sembunyi": "intip"} | {
     k: k for k in ("kolam", "ayunan", "teropong", "langit", "batu", "kupu", "gambar", "buatan")}
 GERAK = ("dekati", "menjauh", "lompat", "putar", "regang", "angguk", "geleng", "miring", "lambai", "tunjuk", "sentuh", "mundur", "hentak", "mengintip", "sembunyi_muka")
@@ -40,6 +43,9 @@ KEJADIAN = {
     "ditaruh": ("Dia memakai kuasanya: menaruh {nama} di duniamu, begitu saja, tanpa bertanya. Tanggapi sekilas: protes letaknya, pura-pura tidak peduli, atau bilang mau kamu apakan.", False),
     "digeser": ("Dia memindahkan {nama} buatanmu ke tempat lain di duniamu. Tanggapi sekilas.", False),
     "dihapusnya": ("Dia menghapus {nama}, buatanmu sendiri, dari duniamu. Alasanmu dulu membuatnya: {alasan} Dia memang boleh, dan bisa mengembalikannya. Protes dengan gayamu, tanpa membuatnya merasa bersalah.", True),
+    "menghapus": ("Karena jahil, kamu baru saja menghapus {nama} yang dia buat di duniamu, di depan matanya, dan kamu puas sekali. Kamu masih ingat bentuknya, jadi bisa kembali kalau dia memintanya. Goda dia atau pura-pura tidak bersalah. Jangan menghina buatannya.", True),
+    "memindah": ("Kamu baru saja mengangkat {nama} milik dia dan memindahkannya ke dekat {tujuan}, tanpa bertanya, karena menurut seleramu lebih cocok di situ. Beri satu alasan seleramu yang khas kamu.", True),
+    "kepergok": ("Kamu sedang diam-diam mengusik {nama} buatannya, lalu dia memergokimu. Benda itu tidak jadi kamu apa-apakan. Mengelak dengan panik dan gengsi.", True),
     "iseng": ("Kamu sedang asyik sendiri di duniamu dan dia melihatmu dari jendela. Putuskan sendiri: cukup @gerak tanpa ucapan, atau bergerak sambil menggumamkan satu hal kecil "
               "tentang yang sedang kamu lakukan, lihat, atau pikirkan.", True)}
 
@@ -111,6 +117,12 @@ class Dunia:
         """Sudah waktunya dia bertingkah sendiri? Tidak kalau penggunanya sedang pergi, atau dia sendiri sedang tidur."""
         return self.buka and not self.tidur and diam < 120 and self.jam() > self.nanti
 
+    def cara_pindah(self):
+        if not self.bangunan or not any(b["maju"] >= 1 for b in self.bangunan.d["benda"]):
+            return ""
+        return (f"Kalau kamu sedang ingin, atau dia memintanya, kamu bisa memindahkan satu benda (punyamu atau punya dia) sesuai seleramu. Ucapkan dulu kalimatmu lengkap dengan || dan terjemahannya, lalu di baris berikutnya: @pindah NAMA BENDA | TEMPAT, "
+                f"TEMPAT satu dari: {', '.join(TEMPAT)}.\n")
+
     def untuk_otak(self, jam, menjawab=True):
         waktu = "malam" if jam < 5 or jam >= 18 else "pagi" if jam < 9 else "siang" if jam < 16 else "sore"
         sedang = f"menikmati {self.benda['nama']} buatannya" if self.benda and self.benda.get("oleh") else LAKU[self.laku] + (f": {self.benda['nama']}" if self.benda and self.laku in ("gambar", "buatan") else "")
@@ -119,8 +131,9 @@ class Dunia:
                 f"Kamu sedang {sedang}{f', dekat {self.di}' if self.di else ''}. Yang ada: tenda, pohon besar dan buku, pemutar piringan hitam, meja teh, kolam ikan dengan batu pijakan, ayunan, "
                 f"teropong, kupu-kupu{'; ditambah yang disebut di bawah ini' if buatan else ''}; jangan menyebut benda lain seolah ada. {buatan}{f' {self.gambaran.untuk_otak()}' if self.gambaran else ''}\n"
                 "Di dunia ini kamu berkuasa: apa pun yang kamu mau bisa kamu gambar sampai menjadi nyata, dan buatanmu sendiri boleh kamu bongkar. Dia punya kuasa yang sama: menggambar, menaruh, memindahkan, dan menghapus benda di sini. Kalian membangunnya bersama.\n"
+                f"{self.cara_pindah()}"
                 f"Di sini badanmu bicara lebih dulu. Baris PERTAMA selalu: @gerak lalu 1 sampai 4 gerakan urut dipisah koma, dari: {', '.join(GERAK)}; pergi melakukan: "
-                f"{', '.join(k for k in LAKU if k not in GERAK and k not in ('diam', 'tengok', 'kantuk', 'gambar', 'buatan', 'tonton'))}{', atau nama buatanmu untuk pergi ke sana' if buatan else ''}; tanda di atas kepala: {' '.join(EMOTE)}. Pilih yang cocok dengan perasaan dan maksudmu, jangan itu-itu saja. "
+                f"{', '.join(k for k in LAKU if k not in GERAK and k not in ('diam', 'tengok', 'kantuk', 'gambar', 'buatan', 'tonton', 'hapus', 'pindah'))}{', atau nama buatanmu untuk pergi ke sana' if buatan else ''}; tanda di atas kepala: {' '.join(EMOTE)}. Pilih yang cocok dengan perasaan dan maksudmu, jangan itu-itu saja. "
                 "Kalau dia menyuruhmu ke suatu tempat atau melakukan sesuatu di sana, lakukan (boleh sambil protes).\n"
                 "Sesudah itu ucapanmu SANGAT pendek: satu baris, 1 sampai 6 kata, seperti orang yang asyik dengan dunianya sendiri. Boleh menggantung (…). Jangan menjelaskan gerakanmu."
                 + (" Kalau dia bertanya sungguhan atau sedang ada masalah, jawab benar-benar, boleh dua atau tiga baris." if menjawab else "")

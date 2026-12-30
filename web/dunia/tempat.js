@@ -143,8 +143,9 @@ export class Tempat {
 
   // Bangunannya sendiri: daftar dari server, digambar sejauh mana dia sudah mengerjakannya.
   aturBuatan(daftar) {
+    const dibawa = new Map([...this.buatan].filter(([, q]) => q.dibawa).map(([id, q]) => [id, q.akar]));        // sedang diturunkan: lanjutkan dari ketinggiannya
     for (const [id, q] of [...this.buatan]) { const b = daftar.find((x) => x.id === id); if (b === q.b) continue; this.buatan.delete(id); if (b && b.maju >= 1) q.buang(); else this.pudar.push(q); }        // yang hanya dipindah atau diubah langsung diganti
-    for (const b of daftar) if (!this.buatan.has(b.id)) { const q = new Buatan(b); this.buatan.set(b.id, q); this.isi.add(q.akar); if (b.baru) q.tumbuh = 0; }
+    for (const b of daftar) if (!this.buatan.has(b.id)) { const q = new Buatan(b); this.buatan.set(b.id, q); this.isi.add(q.akar); if (b.baru) q.tumbuh = 0; const a = dibawa.get(b.id); if (a) { q.akar.position.copy(a.position); q.akar.scale.copy(a.scale); q.dibawa = true; } }
     this.singgah = [...SINGGAH, ...[...this.buatan.values()].flatMap((q) => q.b.maju >= 1 ? q.hinggapan : [])];
   }
 
@@ -153,7 +154,7 @@ export class Tempat {
     const sasaran = d.sorot ? [d, d.sorot] : d.papan?.aktif ? [d, d.papan] : [d], halang = d.tinjau ? () => false : (x, z, r) => sasaran.some((q) => { const ax = q.x - kamera.x, az = q.z - kamera.z, p2 = ax * ax + az * az || 1, s = ((x - kamera.x) * ax + (z - kamera.z) * az) / p2; return Math.hypot(x - kamera.x, z - kamera.z) < r + 1.9 || s > 0 && s < .93 && Math.hypot(kamera.x + ax * s - x, kamera.z + az * s - z) < r + (q === d ? .55 : (q.lebar ?? 3.4) / 2); });
     const [m] = [TEMPAT.ayunan];
     for (const [g, r] of this.adang) g.visible = r ? r === 1.7 && d.kegiatan === "sembunyi" || !halang(g.position.x, g.position.z, r) : g.position.x !== m.x || g.position.z !== m.z || d.kegiatan === "ayunan" || ![-1.75, 1.75].some((x) => halang(m.x + x, m.z, .3));
-    for (const q of this.buatan.values()) q.akar.visible = q.b === d.benda || q.b.rancangan.datar || !halang(q.b.x, q.b.z, q.b.rancangan.jari * (q.b.rancangan.tapak ? .45 : .75));
+    for (const q of this.buatan.values()) q.akar.visible = q.b === d.benda || q.dibawa || q.b.rancangan.datar || !halang(q.b.x, q.b.z, q.b.rancangan.jari * (q.b.rancangan.tapak ? .45 : .75));
     for (const q of this.kupu) q.g.visible = Math.hypot(q.x - kamera.x, q.y - kamera.y, q.z - kamera.z) > 5.2 && !(d.papan?.aktif && Math.hypot(q.x - d.papan.x, q.z - d.papan.z) < 3);
   }
 
@@ -174,7 +175,13 @@ export class Tempat {
     this.ayun.rotation.x = d.pose === "ayun" ? this.sudutAyun ?? 0 : (this.sudutAyun = (this.sudutAyun ?? 0) * Math.exp(-dt * .5)) * cos(t * 1.9);
     this.langkah_ikan(dt, t); jamnya.value = t; gelapnya.value += ((malam ? 1 : 0) - gelapnya.value) * kk;
     for (const q of this.buatan.values()) {
-      q.atur(q.b.maju); if (q.tumbuh === undefined) continue;            // milikmu yang baru: gambarnya mengembang jadi benda, yang ditaruh melenting
+      q.atur(q.b.maju);
+      if (q.b === d.bawa || q.dibawa) {               // diangkat di atas kepalanya; yang besar mengecil sedikit supaya muat di tangannya
+        const angkat = q.b === d.bawa, m = 1 - Math.exp(-dt * 9), s = angkat ? min(1, 1.15 / q.b.rancangan.jari) : 1, p = q.akar.position; q.dibawa = true;
+        p.x += ((angkat ? d.x : q.b.x) - p.x) * (angkat ? min(1, m * 2.5) : m); p.z += ((angkat ? d.z : q.b.z) - p.z) * (angkat ? min(1, m * 2.5) : m); p.y += ((angkat ? 2.75 + d.y + .05 * sin(t * 11) : 0) - p.y) * m; q.akar.scale.setScalar(q.akar.scale.x + (s - q.akar.scale.x) * m);
+        q.akar.rotation.set(0, angkat ? d.arah : q.b.arah, angkat ? .07 * sin(t * 7) : 0); if (!angkat && p.y < .01) { p.set(q.b.x, 0, q.b.z); q.akar.scale.setScalar(1); q.dibawa = false; }
+      }
+      if (q.tumbuh === undefined) continue;            // milikmu yang baru: gambarnya mengembang jadi benda, yang ditaruh melenting
       const s = q.tumbuh = min(1, q.tumbuh + dt / .9), pegas = max(.02, 1 - Math.exp(-6 * s) * cos(s * 11) * (1 - s)), gambar = q.b.rancangan.tapak; q.akar.scale.set(gambar ? 1 : pegas, gambar ? 1 : pegas, pegas); if (s >= 1) { q.akar.scale.setScalar(1); delete q.tumbuh; }
     }
     for (const q of [...this.pudar]) { q.atur(q.jadi.value - dt / 2.4); if (q.jadi.value <= 0) { q.buang(); this.pudar.splice(this.pudar.indexOf(q), 1); } }        // dihapus: gambarnya hilang dari yang terakhir digores

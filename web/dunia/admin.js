@@ -8,7 +8,7 @@ const NAMA = { pohon: "Pohon", bunga: "Bunga", lampu: "Lampu", bangku: "Bangku",
 
 export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang, kirim, raut, sadar, konteks, sibuk, adegan, kanvas, kabari }) {
   const bidang = new Bidang(adegan), alat = document.getElementById("alat"), tombolBuka = document.getElementById("gambar"), mata = { reaksi: 0, lihat: -99, terakhir: 0, ujung: null, pensil: null, warna: "" };
-  let mode = null, stempel = "pohon", pilih = null, datar = false, katalog = Object.keys(NAMA), kembali = null, pesan = "", geser = null;
+  let mode = null, stempel = "pohon", pilih = null, datar = false, katalog = Object.keys(NAMA), kembali = null, pesan = "", geser = null, disita = [];
   const cincin = new T.Mesh(new T.RingGeometry(.93, 1, 48), new T.MeshBasicMaterial({ color: 0x2f7f7a, transparent: true, opacity: .9, depthWrite: false, side: T.DoubleSide })); cincin.rotation.x = -PI / 2; cincin.position.y = .07; cincin.visible = false; adegan.add(cincin);
   const terpilih = () => [...tempat.buatan.values()].find((q) => q.b.id === pilih) ?? null, simpanDraf = () => { try { if (bidang.aktif && !bidang.kosong) localStorage.setItem(DRAF, JSON.stringify({ goresan: bidang.goresan, datar: bidang.datar, di: d.papan })); else localStorage.removeItem(DRAF); } catch { /* penyimpanannya penuh atau dimatikan */ } };
 
@@ -33,8 +33,10 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
           const ubah = (x) => kirim({ jenis: "olah", aksi: "ubah", id: q.b.id, ...x }), gambar = q.b.rancangan.bagian.every((x) => x.bentuk === "goresan");
           tombol(b, "Putar", () => ubah({ arah: q.b.arah + PI / 6 })); tombol(b, "Besarkan", () => ubah({ kali: 1.18 })); tombol(b, "Kecilkan", () => ubah({ kali: 1 / 1.18 }));
           if (gambar && !q.b.rancangan.datar) { const kini = SIFAT.indexOf(q.b.sifat ?? "diam"); tombol(b, `Gerak: ${SIFAT[max(0, kini)]}`, () => ubah({ sifat: SIFAT[(kini + 1) % SIFAT.length] })); }
+          if (q.b.oleh) tombol(b, "Kunci", () => ubah({ kunci: !q.b.kunci }), { nyala: !!q.b.kunci });
           tombol(b, "Hapus", () => { kirim({ jenis: "olah", aksi: "hapus", id: q.b.id }); pilih = null; });
         }
+        for (const x of disita) tombol(b, `Minta balik ${x.nama}`, () => kirim({ jenis: "olah", aksi: "ambil", id: x.id }));
         if (kembali) tombol(b, `Kembalikan ${kembali}`, () => kirim({ jenis: "olah", aksi: "kembalikan" }));
       }
       const m = baris("Kuasamu"); for (const [n, nama] of [["gambar", "Gambar"], ["taruh", "Taruh benda"], ["atur", "Atur"]]) tombol(m, nama, () => ganti(n), { nyala: mode === n }); tombol(m, "Tutup", tutup, { utama: true });
@@ -50,7 +52,7 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
   // --- menggambar ---
   function bukaBidang(t, rebah) {
     bidang.buka(t, rebah); d.aturPapan({ ...t, lebar: bidang.ukuran[0], aktif: true }); Object.assign(mata, { reaksi: d.t + 3, lihat: d.t - 7, terakhir: d.t, ujung: null, pensil: null, warna: "" });
-    if (!d.buatan.some((b) => b.maju < 1)) { d.antre = []; d.mulai("tonton"); } kirim({ jenis: "kertas", buka: true });         // kalau dia sendiri sedang menggambar sesuatu, dia meneruskannya: kalian menggambar bersama
+    if (!d.buatan.some((b) => b.maju < 1 && !b.oleh)) { d.antre = []; d.mulai("tonton"); } kirim({ jenis: "kertas", buka: true });         // kalau dia sendiri sedang menggambar sesuatu, dia meneruskannya: kalian menggambar bersama
   }
   function lanjutkanDraf() { try { const x = JSON.parse(localStorage.getItem(DRAF)); if (!x?.goresan?.length) return; datar = !!x.datar; bukaBidang({ x: x.di.x, z: x.di.z, arah: x.di.arah }, datar); bidang.goresan = x.goresan; bidang.lukis(); } catch { localStorage.removeItem(DRAF); } }
   function usai() { bidang.tutup(); d.aturPapan(null); simpanDraf(); mata.ujung = mata.pensil = null; }
@@ -131,7 +133,7 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
   const kini = {
     bidang, mata, turun, gerak, naik, mengarahkan, langkah, ganti, tutup, jadikan, batal, tempatkan: (t, rebah = false) => { mode ??= "gambar"; datar = rebah; bukaBidang(t, rebah); susun(); }, pilih: (id) => { mode = "atur"; pilih = id; susun(); },
     get buka() { return !!mode; }, get pamer() { return mode && !bidang.aktif && !mata.bebas && mata.pamer && d.t < mata.pamer.sampai ? mata.pamer : null; }, get menggambar() { return bidang.aktif; }, get mode() { return mode; }, get lirik() { return mata.pensil ?? mata.ujung; }, get foto() { return bidang.aktif && !bidang.kosong ? bidang.foto() : null; },
-    kabar(x) { if (x.katalog) katalog = x.katalog; if (x.kembali !== undefined) kembali = x.kembali; if (pilih !== null && !x.benda.some((b) => b.id === pilih)) pilih = null; if (mode && !bidang.aktif) susun(); },
+    kabar(x) { if (x.katalog) katalog = x.katalog; disita = x.disita ?? []; if (x.kembali !== undefined) kembali = x.kembali; if (pilih !== null && !x.benda.some((b) => b.id === pilih)) pilih = null; if (mode && !bidang.aktif) susun(); },
     ditolak(x) { pesan = x.teks; susun(); }, bertamu: (x) => bidang.bertamu(x),
   };
   return kini;

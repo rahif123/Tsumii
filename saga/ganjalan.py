@@ -94,10 +94,14 @@ class Ganjalan:
         return r
 
     @property
+    def sedang_berat(self):
+        return bool(self.berat) and self._lalu(self.berat) < 1800
+
+    @property
     def merajuk(self):
         """0 tidak, 1 mulai luluh, 2 ngambek penuh."""
         r = self.rasa
-        return 0 if not r or r["apa"] not in MERAJUK or self.berat and self._lalu(self.berat) < 1800 else 2 if r["kadar"] > 1 else 1
+        return 0 if not r or r["apa"] not in MERAJUK or self.sedang_berat else 2 if r["kadar"] > 1 else 1
 
     @property
     def murung(self):

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 # Claude diminta menulis perintah di baris sendiri, tapi sering menaruhnya di ujung kalimat. Dua-duanya harus terbaca.
-_NAMA = r"(?<![\w.])@(ingat|lupa|pengingat|fokus|niat|nyanyi|main|panggilan|lelucon|buka|tutup|cari|atur|kota|bangun|bongkar|diam|nanti|lakukan|gerak|coret|namai|gantung|tuntas|rasa|reda)\b"
+_NAMA = r"(?<![\w.])@(ingat|lupa|pengingat|fokus|niat|nyanyi|main|panggilan|lelucon|buka|tutup|cari|atur|kota|bangun|bongkar|diam|nanti|lakukan|gerak|coret|namai|pindah|gantung|tuntas|rasa|reda)\b"
 BARIS_PERINTAH = re.compile(rf"(?m)^[ \t]*@.*(?:\n|$)|(?i:{_NAMA}).*|(?<![\w.])@\w*\Z")
 PERINTAH = re.compile(rf"(?m){_NAMA}[ \t]*(.*?)[ \t]*(?={_NAMA}|$)", re.I)
 PEKA = re.compile(r"password|kata sandi|\b(?:sandi|pin|otp|token|api key|cvv)\b|\d[\d .-]{7,}\d", re.I)

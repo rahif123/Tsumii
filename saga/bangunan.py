@@ -8,8 +8,9 @@ Keinginannya simulasi: tumbuh dari rasa penasaran dan jahilnya di batin.py, lalu
 import json
 import math
 import os
+import random
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .ingatan import PEKA, _kata
 from .otak import Otak
@@ -21,6 +22,7 @@ BENTUK = {"kotak": (3, 3), "tabung": (2, 3), "kerucut": (2, 2), "bola": (1, 3), 
 GERAK = ("ayun", "putar", "apung", "kibar")
 CARA = ("duduk", "jongkok", "lihat", "sentuh", "dongak", "goyang", "bercermin")
 TEMPAT = {"tenda": "tenda", "pohon": "pohon besar", "gramofon": "pemutar piringan hitam", "meja": "meja teh", "kolam": "kolam ikan", "ayunan": "ayunan", "teropong": "teropong"}
+LETAK = {"tenda": (-1.2, -9.2), "pohon": (-8.2, -4.6), "gramofon": (-8.4, 4.2), "meja": (7.4, 3.6), "kolam": (7.4, -3.6), "ayunan": (5.2, 9.), "teropong": (3.6, -9.6)}      # sama dengan web/dunia/laku.js
 JARI, TINGGI, ULANG, POTONGAN = 2.3, 4.6, 40, 170
 SIFAT = {"diam": None, "bergoyang": "ayun", "melayang": "apung", "berputar": "putar"}         # gerak benda milik penggunanya
 _b = lambda bentuk, di, ukuran, warna, **lain: {"bentuk": bentuk, "di": di, "ukuran": ukuran, "warna": warna, **lain}
@@ -291,15 +293,21 @@ def baca(teks):
     return d
 
 
+def _sebutan(teks):
+    """Kata-katanya, juga tanpa akhiran: 'kucingku' menyebut kucing."""
+    return _kata(teks) | _kata(re.sub(r"(?:ku|mu|nya)\b", "", teks))
+
+
 class Bangunan:
     SEHARI, DIMINTA = 4, 6          # paling banyak sekian rancangan sehari: dari keinginannya sendiri, dan dari permintaan
     INGIN = 12                      # hasrat sebesar ini membuatnya mulai merancang; kira-kira menit yang dia habiskan di dunianya
     MAKS = 10                       # sesudah ini dia harus mengganti atau membongkar
     MILIKNYA = 30                   # sebanyak ini yang boleh dibuat penggunanya
+    GATAL, ULAH, SIMPANAN = 8, 12, 12       # kira-kira menit sampai dia ingin mengusik barang penggunanya; ulah sehari; yang dihapusnya, yang masih bisa diminta balik
 
     def __init__(self, berkas, jam=datetime.now):
         self.berkas, self.jam, self.gagal, self.dibuang = berkas, jam, 0, None
-        self.d = {"nomor": 0, "benda": [], "jatah": {}, "hasrat": self.INGIN - 1., "minta": [], "dibongkar": [], "sesak": False}
+        self.d = {"nomor": 0, "benda": [], "jatah": {}, "hasrat": self.INGIN - 1., "minta": [], "dibongkar": [], "sesak": False, "gatal": 3., "disita": []}
         try:
             self.d.update(json.loads(berkas.read_text("utf-8")))
         except FileNotFoundError:
@@ -322,6 +330,86 @@ class Bangunan:
     def semenit(self, diri):
         """Satu menit terjaga di dunianya. Makin penasaran dan jahil, makin cepat dia ingin membuat sesuatu."""
         self.d["hasrat"] = min(30., self.d["hasrat"] + max(.3, 1 + (diri["penasaran"] + diri["jahil"] - 100) / 100))
+
+    # --- jahilnya: barang penggunanya dihapus atau dipindahkan. Tidak ada yang hilang sungguhan: semuanya bisa diminta balik.
+    def usil(self, diri, tenang=True, acak=random):
+        """Satu menit di dunianya, dan penggunanya sedang melihat. Kembalikan (benda, "hapus" atau "pindah", tempat) kalau tangannya sudah gatal."""
+        self.d["gatal"] = min(self.GATAL, self.d["gatal"] + max(.35, 1 + (diri["jahil"] - 50) / 50))
+        hari, kini = self._hari("ulah"), self.jam()
+        if not tenang or self.d["gatal"] < self.GATAL or self.garapan or self.d["jatah"].get(hari, 0) >= self.ULAH or self.d.get("tobat", "") > f"{kini:%Y-%m-%dT%H:%M}":
+            return None
+        boleh = [b for b in self.d["benda"] if b.get("oleh") and not b.get("kunci") and max(b["kapan"], b.get("aman", "")) <= f"{kini - timedelta(minutes=3):%Y-%m-%dT%H:%M}"]
+        if not boleh:
+            return None
+        b, apa = acak.choice(boleh), "pindah" if len(self.d["disita"]) >= self.SIMPANAN or acak.random() < .5 else "hapus"
+        self.d["gatal"] = 0.
+        self.d["jatah"][hari] = self.d["jatah"].get(hari, 0) + 1
+        self.simpan()
+        return b, apa, acak.choice([k for k in TEMPAT if k != self.dekat_apa(b)])
+
+    def urung(self):
+        """Ulahnya tidak jadi, misalnya karena penggunanya sedang membangun: dicoba lagi sebentar lagi."""
+        self.d["gatal"] = self.GATAL - 2.
+        if self.d["jatah"].get(self._hari("ulah")):
+            self.d["jatah"][self._hari("ulah")] -= 1
+        self.simpan()
+
+    @staticmethod
+    def dekat_apa(b):
+        return min(LETAK, key=lambda k: math.hypot(LETAK[k][0] - b["x"], LETAK[k][1] - b["z"]))
+
+    def sita(self, nomor):
+        b = self.cari(nomor)
+        if not b or not b.get("oleh") or b.get("kunci") or len(self.d["disita"]) >= self.SIMPANAN:
+            return None
+        self.d["benda"].remove(b)
+        self.d["disita"].append(b | {"diulah": self._ulah()})
+        self.simpan()
+        return b
+
+    def geser(self, d):
+        """Tsumii memindahkannya. Tempat asalnya diingat."""
+        b, tuju = self.cari(d.get("id")), [_angka(d.get(k), -20, 20, None) for k in ("x", "z", "arah")]
+        if not b or b.get("kunci") or b["maju"] < 1 or b["x"] is None or None in tuju or math.hypot(*tuju[:2]) > 13.2:
+            return None
+        b.setdefault("asal", [b["x"], b["z"], b["arah"]])
+        b.update(x=tuju[0], z=tuju[1], arah=tuju[2], versi=b["versi"] + 1, diulah=self._ulah())
+        self.simpan()
+        return b
+
+    def _ulah(self):
+        self.d["ulah_ke"] = self.d.get("ulah_ke", 0) + 1
+        return self.d["ulah_ke"]
+
+    def balikkan(self, teks="", nomor=None):
+        """Yang dihapus atau dipindahkannya dikembalikan: yang disebut, semuanya, atau yang terakhir. Kembalikan nama-namanya."""
+        semua = sorted([*self.d["disita"], *(b for b in self.d["benda"] if b.get("asal"))], key=lambda b: b["diulah"])
+        kata = _sebutan(teks)
+        pilih = [b for b in semua if b["id"] == nomor] if nomor is not None else semua if re.search(r"\bsemua", teks, re.I) else [b for b in semua if kata & _kata(b["nama"])] or semua[-1:]
+        aman = f"{self.jam() + timedelta(minutes=20):%Y-%m-%dT%H:%M}"
+        for b in pilih:
+            if b in self.d["disita"]:
+                self.d["disita"].remove(b)
+                self.d["benda"].append(b)
+            if asal := b.pop("asal", None):
+                b["x"], b["z"], b["arah"] = asal
+            b.pop("diulah")
+            b["versi"] += 1
+            b["aman"] = aman
+        if pilih:
+            self.simpan()
+        return [b["nama"] for b in pilih]
+
+    def dilarang(self, teks):
+        """'jangan hapus kucingku' mengunci benda itu; larangan tanpa nama membuatnya berhenti beberapa jam. Kembalikan namanya, atau None."""
+        kata = _sebutan(teks)
+        kena = [b for b in self.d["benda"] if b.get("oleh") and kata & _kata(b["nama"])]
+        for b in kena:
+            b["kunci"] = True
+        if not kena:
+            self.d["tobat"] = f"{self.jam() + timedelta(hours=3):%Y-%m-%dT%H:%M}"
+        self.simpan()
+        return ", ".join(b["nama"] for b in kena) or None
 
     @property
     def buatanku(self):
@@ -450,6 +538,9 @@ class Bangunan:
         pindah = None not in (x, z) and math.hypot(x, z) <= 13.2
         if pindah:
             b.update(x=x, z=z)
+            b.pop("asal", None), b.pop("diulah", None)
+        if isinstance(d.get("kunci"), bool) and b.get("oleh"):
+            b["kunci"] = d["kunci"]
         if (arah := _angka(d.get("arah"), -20, 20, None)) is not None:
             b["arah"] = arah
         lama = b.get("skala", 1.)
@@ -544,6 +635,9 @@ class Bangunan:
 
     def bongkar(self, nomor):
         b = self.cari(nomor)
+        if not b and (x := next((x for x in self.d["disita"] if x["id"] == nomor), None)):
+            self.d["disita"].remove(x)                  # dihapus dari menu: yang ini memang untuk selamanya
+            self.simpan()
         if b:
             self.d["benda"].remove(b)
             self.d["sesak"] = False
@@ -567,7 +661,9 @@ class Bangunan:
             isi += f" Yang belum selesai kamu gambar: {g['nama']}{f' ({g['alasan']})' if g['alasan'] else ''}."
         if miliknya:
             isi += f" Yang dia gambar atau taruh sendiri di duniamu: {', '.join(miliknya[-8:])}."
+        if self.d["disita"]:
+            isi += f" Yang kamu hapus karena jahil, dan bisa kembali kalau dia memintanya: {', '.join(b['nama'] for b in self.d['disita'][-5:])}."
         return isi.strip()
 
     def daftar(self):
-        return [{"id": b["id"], "teks": f"{'Buatanmu: ' if b.get('oleh') else ''}{b['nama'].capitalize()}{'' if b['maju'] >= 1 else f' (baru {b['maju']:.0%} digambar)'}{f': {b['alasan']}' if b['alasan'] else ''}"} for b in reversed(self.d["benda"])]
+        return [{"id": b["id"], "teks": f"Buatanmu yang dihapus Tsumii: {b['nama']}. Bilang \"balikin\" untuk memintanya kembali."} for b in reversed(self.d["disita"])] + [{"id": b["id"], "teks": f"{'Buatanmu: ' if b.get('oleh') else ''}{b['nama'].capitalize()}{'' if b['maju'] >= 1 else f' (baru {b['maju']:.0%} digambar)'}{f': {b['alasan']}' if b['alasan'] else ''}"} for b in reversed(self.d["benda"])]
