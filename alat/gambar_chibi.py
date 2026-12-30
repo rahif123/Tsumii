@@ -145,7 +145,7 @@ def _mata_baru(raut, iris, sisi):
     if raut == "kagum":
         return iris(217, 23, 31) + bintang_kecil(149, 236, 14) + garis("M113 222C130 208 166 207 184 219", tebal=9, awal=.55, akhir=.45) + garis("M117 222L106 226", tebal=4.6)
     if raut == "jahil":
-        d = "M115 225C134 222 164 228 183 236" if sisi > 0 else "M115 222C134 219 164 223 182 229"
+        d = "M115 223C134 220 164 225 183 232"
         return geser(iris(226, 21, 22), 5 * sisi, 0) + kelopak(d, "M112 204" + "L" + d[1:].replace("C", "C") + "L184 204Z") + garis("M119 226L109 231", tebal=4.6)
     if raut == "cemberut":
         d = "M116 222C136 220 164 226 182 234"
@@ -154,8 +154,6 @@ def _mata_baru(raut, iris, sisi):
         d = "M115 236C134 232 162 233 182 237" if raut == "bosan" else "M115 231C136 230 164 233 183 238"
         return geser(iris(230, 19, 20), (7 if raut == "bosan" else -9) * sisi, 0) + kelopak(d, "M112 204L" + d[1:] + "L184 204Z")
     if raut == "penasaran":
-        if sisi > 0:
-            return _mata("netral", 1)
         return iris(219, 22, 29) + garis("M115 224C130 211 164 210 182 221", tebal=9, awal=.55, akhir=.45) + garis("M119 224L108 229", tebal=4.6)
     if raut == "sedih":
         return iris(227) + isi("M114 206L116 236C134 226 162 220 180 219L182 206Z", KULIT) + isi(bundar(142, 238, 5), "#ffffff") + isi(bundar(149, 253, 13, 5.5), "#a9d8f0") + garis("M116 236C134 226 162 220 180 219", tebal=9, awal=.55, akhir=.45)

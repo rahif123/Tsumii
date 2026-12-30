@@ -511,7 +511,7 @@ class Tsumii:
                 self.batin.alami("bermain")
                 self.batin.catat_jejak(f"{'menghapus' if u['apa'] == 'hapus' else 'memindahkan'} {benda['nama']}{'nya, karena jahil' if u['apa'] == 'hapus' else ''}")
             if not u["diminta"]:
-                self.alami("menghapus" if u["apa"] == "hapus" else "memindah", benda, tujuan=TEMPAT[u["dekat"]])
+                self.alami("menghapus" if u["apa"] == "hapus" else "memindah", benda, tujuan=TEMPAT[b.dekat_apa(benda)])        # tempat yang dituju bisa saja penuh
         elif hasil == "kepergok" and benda:
             self.alami("kepergok", benda)
         elif not u["diminta"]:

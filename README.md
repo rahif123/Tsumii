@@ -8,6 +8,8 @@ Tsumii adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sed
 
 **[Tonton videonya (80 detik, bersuara)](media/tsumii.mp4).** Layar dan dialog di video ditulis untuk demo; badan, gerak, balon, dan mulutnya digambar kode yang sama dengan aplikasinya.
 
+**[Tonton dia jahil di dunia 3D-nya (82 detik, bersuara)](media/dunia.mp4).** Direkam dari dunia aslinya oleh `alat/buat_video_dunia.py`; tetikusnya digerakkan skrip dan dialognya ditulis untuk video ini.
+
 Tsumii karakter orisinal; ilustrasinya dibuat dengan ChatGPT. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat satu shader, tanpa Live2D. Shader yang sama dipakai badannya di pojok layar (OpenGL) dan halaman demonya (WebGL).
 
 Versi chibinya tidak memakai ilustrasi itu. Dia digambar lewat kode di `alat/gambar_chibi.py` dengan kuas yang tebal-tipis dan sedikit goyang. Tiap bagian digambar tiga kali lalu diputar bergantian, jadi garisnya hidup seperti animasi gambar tangan. `saga/chibi.py` merangkai bagian-bagiannya: kaki dan tangan berputar di sendinya, rambut melentur, dan mukanya punya delapan raut.

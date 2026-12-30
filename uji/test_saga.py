@@ -3738,8 +3738,8 @@ class GambaranUji(unittest.IsolatedAsyncioTestCase):
 
         await s.berulah(pohon := b.bernama("pohon"), "pindah", "kolam")
         await s.usai_usil({"id": pohon["id"], "hasil": "selesai", "x": 5, "z": 1, "arah": 2})
-        self.assertEqual((pohon["x"], pohon["z"]), (5, 1))
-        self.assertIn("ke dekat kolam ikan", s.mulai_bicara.call_args[0][0])
+        self.assertEqual((pohon["x"], pohon["z"]), (5, 1))        # tidak muat di dekat kolam: yang disebutnya tempat sebenarnya
+        self.assertIn("ke dekat meja teh", s.mulai_bicara.call_args[0][0])
         await s.olah({"aksi": "ambil", "id": pohon["id"]})
         self.assertEqual((pohon["x"], pohon["z"], pohon["arah"]), (0, 3, 0))
 

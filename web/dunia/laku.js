@@ -251,7 +251,7 @@ export class Laku {
           ax += (ox / o) * k * maju * 1.1 + (-oz / o) * sisi * k * 1.25; az += (oz / o) * k * maju * 1.1 + (ox / o) * sisi * k * 1.25;
         }
         hadap = atan2(ax, az); tuju = (this.lari ? 4.3 : 1.9) * jepit(j / .5, .35, 1);
-        if (j < this.dekat_lalu - .05) { this.dekat_lalu = j; this.macet = 0; } else if ((this.macet += dt) > 3.5) { this.putar_sisi *= -1; this.macet = 0; const usil = ["hapus", "pindah"].includes(this.kegiatan); if (++this.buntu > (usil ? 0 : 1)) { this.buntu = 0; this.tembus = t + j / 1.9 + 1.5; }        // terkurung barang-barangmu: dilompati saja
+        const usil = ["hapus", "pindah"].includes(this.kegiatan); if (j < this.dekat_lalu - .05) { this.dekat_lalu = j; this.macet = 0; } else if ((this.macet += dt) > (usil ? 1.4 : 3.5)) { this.putar_sisi *= -1; this.macet = 0; if (++this.buntu > (usil ? 0 : 1)) { this.buntu = 0; this.tembus = t + j / 1.9 + 1.5; }        // terkurung barang-barangmu: dilompati saja
           if (!usil && this.dekat_lalu !== 1e9 && this.acak() < .4) this._berikut(); this.dekat_lalu = 1e9; }
       }
     }
