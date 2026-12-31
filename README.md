@@ -25,6 +25,7 @@ suara / tulisanmu ────────────────────�
 - **Kapan bicara ditentukan kode, apa yang dikatakan ditentukan Claude.** Kegiatan harus menetap 20 detik dan ada jeda minimal 2 menit antar celetukan. Jadi dia tidak cerewet dan jatah Claude tidak terbuang.
 - **Otaknya tidak punya tangan.** Claude dijalankan tanpa alat apa pun, jadi judul jendela yang berisi perintah jahat tidak bisa menyentuh komputermu.
 - **Jawaban dialirkan.** Begitu Claude selesai menulis kalimat pertama, teksnya tampil dan suaranya dibuat, sementara kalimat berikutnya masih ditulis. Celetukan pembukanya (「えっ、」「はあ？」「さあね。」) sudah direkam lebih dulu, jadi terdengar begitu Claude menulisnya, dan lanjutannya dibuat sambil celetukan itu diucapkan. Di laptop pembuatnya, dengan AivisSpeech, suara pertama terdengar sekitar 1,1 detik (median; 0,9 sampai 2,6) sesudah pertanyaannya diterima, turun dari 1,9 detik. Suara gratis Edge menambah 2,5 sampai 5 detik.
+- **Jawaban pendek dikaitkan ke kalimat sebelumnya.** Ketikan seperti "sudaa" atau "gataauu" dibaca kode sebagai "sudah" dan "nggak tahu", lalu dikirim bersama beberapa kalimat terakhir. Kalau dia mengingatkan sesuatu dan kamu jawab sudah, dia percaya dan tidak menagihnya lagi.
 - **Geraknya bertahap.** Mata bergerak dulu, kepala menyusul, rambut paling akhir. Bukaan mulut mengikuti keras suara.
 
 ## Menjalankan

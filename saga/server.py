@@ -17,6 +17,7 @@ from . import awal, diari, harian, lagu, pantau, permainan
 from .akrab import RAMAH, TAHAP, Akrab
 from .batin import RASA, Batin, Perenung, baca_wikipedia
 from .belajar import KURIKULUM, Belajar, Pelajar
+from .benang import Benang
 from .bangunan import KATALOG, TEMPAT, Bangunan, Perancang, Salah
 from .dunia import BERBENDA, KEJADIAN, MASUK, SUARA, Dunia, pilih_gerak
 from .ganjalan import Ganjalan
@@ -84,6 +85,7 @@ class Tsumii:
         self.menulis = None     # tugas menulis buku harian
         self.fokus = None
         self.niat = Niat(self.buku)
+        self.benang = Benang()  # yang baru saja dibicarakan, supaya jawaban pendek tidak dibaca lepas
         self.dinyanyikan = []   # judul, yang terbaru di depan
         self.mau_nyanyi = None  # judul yang diminta dalam obrolan yang sedang berjalan
         self.baru_nyanyi = ""
@@ -423,7 +425,7 @@ class Tsumii:
     async def berkehendak(self, alasan):
         """Dia diberi tahu situasinya, lalu memutuskan sendiri: bicara, bertindak, atau diam, dan kapan memikirkannya lagi."""
         kategori = self.aktivitas.kategori if self.aktivitas else "lainnya"
-        teks = await self.bicara(f"<kejadian>{alasan}</kejadian>")
+        teks = await self.bicara(f"<kejadian>{alasan}{self.benang.untuk_sendiri()}</kejadian>")
         if teks is None:
             return
         ucapan = " ".join(i for _, _, i in baris_jadi(tanpa_perintah(teks), True)[0])
@@ -817,11 +819,13 @@ class Tsumii:
                     self.sahabat.kosongkan()
                     self.ganjalan.kosongkan()
                     self.bangunan.lupakan_alasan()
+                    self.benang.lupakan()
                     if self.batin:
                         self.batin.kosongkan()
                     self.otak.segarkan()
                 elif berhasil:
                     self.kenangan.lupakan(isi)
+                    self.benang.lupakan()
                     self.sahabat.lupakan(isi)
                     self.ganjalan.lupakan(isi)
                     if self.batin:
@@ -842,7 +846,8 @@ class Tsumii:
                     self.mulai_fokus(0)
                     kabar.append("Mode fokus dihentikan")
             elif perintah == "niat":
-                self.niat.pasang(isi)
+                if not diingatkan and not self.benang.sudah_beres(isi):         # yang dijadwalkan ditagih oleh pengingatnya, bukan sebelum waktunya
+                    self.niat.pasang(isi)
             elif perintah in ("gantung", "tuntas", "rasa", "reda"):
                 {"gantung": self.ganjalan.gantung, "tuntas": self.ganjalan.tuntas, "rasa": self.ganjalan.terasa, "reda": self.ganjalan.reda}[perintah](isi)
             elif perintah in ("buka", "tutup", "cari", "atur"):
@@ -878,7 +883,11 @@ class Tsumii:
             kabar.append("Pengingatnya belum tercatat. Sebutkan jamnya, misalnya: ingetin aku makan jam 7 malam.")
         return ". ".join(kabar)
 
-    async def bicara(self, pesan, bergumam=False, lihat=False, sesudah=None, cadangan="", foto=None):
+    async def bicara(self, pesan, bergumam=False, lihat=False, sesudah=None, cadangan="", foto=None, hal=""):
+        """hal: isi pengingat atau niat yang sedang disampaikan, supaya jawaban "sudah" dimengerti."""
+        benang = self.benang.ucapan(self.ucapan) if bergumam and self.ucapan and self.ucapan in pesan else ""
+        if self.benang.beres and self.niat.isi and self.benang.sudah_beres(self.niat.isi["teks"]):
+            self.niat.pasang("selesai")
         await self.siarkan({"jenis": "mikir", "pengguna": bergumam})
         pilihan = [g for g in self.suara.gumam.get(self.suara.sumber, ()) if g is not self.gumam_lalu]
         if bergumam and pilihan:
@@ -920,8 +929,9 @@ class Tsumii:
                 "kamu mendengarnya lewat mik" if self.telinga and self.telinga.returncode is None else ""), pesan)))
         if ganjal := self.ganjalan.untuk_otak(self.ucapan if bergumam else ""):
             pesan += f"\n{ganjal}"
-        if self.s["bahasa_suara"] == "ja" and (ganjal or gambar or self.salah_bahasa):
-            pesan += "\n(Format tiap baris ucapan tetap: [ekspresi] kalimat Jepang || subtitle Indonesia" + (". Jawabanmu tadi lupa memakai bahasa Jepang.)" if self.salah_bahasa else ")")
+        ingat_format = ""
+        if self.s["bahasa_suara"] == "ja" and (ganjal or gambar or benang or self.salah_bahasa):
+            ingat_format = "\n(Format tiap baris ucapan tetap: [ekspresi] kalimat Jepang || subtitle Indonesia" + (". Jawabanmu tadi lupa memakai bahasa Jepang.)" if self.salah_bahasa else ")")
         self.mau_nyanyi = self.mau_main = None
         self.usul, self.mau_kota = [], ""
         if bergumam and self.kabar:
@@ -1015,7 +1025,7 @@ class Tsumii:
         pengirim = asyncio.create_task(kirim())
         try:
             mentah = []
-            await self.otak.pikir(f"{layar}\n{pesan}", lambda t: (mentah.append(t), olah(t)),
+            await self.otak.pikir(f"{layar}\n{pesan}" + (f"\n{benang}" if benang else "") + ingat_format, lambda t: (mentah.append(t), olah(t)),
                                   **({"gambar": gambar} if gambar else {}))
             if mentah:
                 olah(mentah[-1], selesai=True)
@@ -1023,6 +1033,7 @@ class Tsumii:
                 self.mentah_terakhir = mentah[-1]
                 self.kata_terakhir = "\n".join(i for _, _, i in baris_jadi(bersih, True)[0]) if self.s["bahasa_suara"] == "ja" else urai(bersih)[1]
                 self.salah_bahasa = self.s["bahasa_suara"] == "ja" and any(not JEPANG.search(u) for _, u, _ in baris_jadi(bersih, True)[0])
+                self.benang.terucap(self.kata_terakhir, hal)
                 self.ganjalan.terucap(self.kata_terakhir)
                 self.ganjalan.bertanya(self.kata_terakhir)
                 mengganjal = self.ganjalan.merajuk, self.ganjalan.murung
@@ -1076,7 +1087,7 @@ class Tsumii:
         p = self.buku.jatuh_tempo()
         if p and not (p["kali"] and pantau.lama_diam() > 300):      # mengomel ke kursi kosong tidak ada gunanya
             self.mulai_bicara(f"<kejadian>{self.buku.kalimat_pengingat(p)}</kejadian>",
-                              sesudah=lambda: self.buku.sudah_disebut(p["id"]), cadangan=f"Waktunya: {p['teks']}!")
+                              sesudah=lambda: self.buku.sudah_disebut(p["id"]), cadangan=f"Waktunya: {p['teks']}!", hal=p["teks"])
             return
         f = self.fokus
         hasil = f and f.amati(self.aktivitas.kategori if self.memantau and self.aktivitas else "")
@@ -1093,7 +1104,7 @@ class Tsumii:
         mandiri = not self.batin or self.batin.d["mandiri"]         # dijeda: pengingat, fokus, dan kabar penting tetap sampai
         if mandiri and self.memantau and self.aktivitas and not f and not self.didengar and (
                 a := self.niat.amati(self.aktivitas.kategori, pantau.lama_diam())):
-            self.mulai_bicara(f"<kejadian>{a}</kejadian>", sesudah=self.niat.ditagih)
+            self.mulai_bicara(f"<kejadian>{a}</kejadian>", sesudah=self.niat.ditagih, hal=self.niat.isi["teks"])
             return
         if self.kabar and not f and not self.didengar and pantau.lama_diam() < 60 and not (self.aktivitas and self.aktivitas.kategori == "main game") and (
                 x := self.kabar.penting(self.buku.d["pengingat"])):

@@ -33,6 +33,8 @@ class Niat:
         if re.match(r"batal|selesai|sudah|nggak jadi", hal, re.I):
             ada, self.buku.d["niat"] = bool(self.isi), None
         elif hal and jenis in JENIS:
+            if self.isi and (self.isi["teks"].lower(), self.isi["jenis"]) == (hal.lower(), jenis):
+                return False                    # niat yang sama ditulis lagi: hitungan tagihannya jangan mulai dari awal
             kini = self.jam().isoformat(timespec="seconds")
             ada, self.buku.d["niat"] = True, {"teks": hal, "jenis": jenis, "kapan": kini, "aktif": kini, "kali": 0}
         else:

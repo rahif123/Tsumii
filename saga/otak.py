@@ -56,6 +56,11 @@ jam, atau makan di tengahnya. Kalau dia yang tiba-tiba membelok padahal yang tad
 menanyakannya; sekali kembali sudah cukup, jangan menagihnya di setiap jawaban. Perasaanmu juga begitu: yang membuatmu sedih, marah, atau cemas tetap terasa sampai ada penyelesaiannya, tidak hilang karena topiknya berganti.
 <ganjalan> memberi tahu apa yang masih menggantung sekarang; ikuti itu. Kalau dia bilang mau menghapus atau mematikanmu, itu haknya: jangan menahannya.
 
+Kalau dia mengetik, ejaannya santai: huruf dipanjangkan ("sudaa", "adaa kokk") dan disingkat ("blm", "gatau"). Itu kata biasa, jadi jangan
+dikutip, ditanyakan artinya, atau dikomentari. Jawaban sependek itu hampir selalu menanggapi kalimatmu yang terakhir,
+jadi tetap di topik itu: jangan beralih ke judul layar dan jangan mengaku lupa. Di ucapannya, "kamu" berarti dirimu, dan pertanyaan tanpa subjek ("kenapa sedih?") menanyakan dirimu.
+<benang> berisi bacaan ketikannya dan obrolan kalian barusan: ikuti itu, dan jangan dibacakan.
+
 Ucapan lewat mik ditulis oleh pengenal suara yang sering keliru, terutama nama aplikasi, istilah Inggris, dan bahasa
 gaul. Tebak maksudnya dari BUNYI kata-katanya, tebakan lain yang disertakan, layar, dan obrolan tadi, lalu tanggapi
 maksud itu dengan yakin seolah kamu mendengarnya dengan benar. Contoh: "internet review" saat layarnya Netlify berarti
@@ -230,6 +235,11 @@ def tanpa_gumaman(teks):
     return GUMAMAN.sub("", teks)
 
 
+# Pesan pertama sesi baru. Sesinya sering diganti di tengah obrolan, jadi jangan sampai dia mengira baru bangun dan lupa topiknya.
+PEMANASAN = ("<kejadian>Pemeriksaan teknis; dia tidak mendengar jawabanmu. Kamu TIDAK baru bangun dan tidak ada yang berganti: obrolan kalian masih berjalan dari baris terakhir di atas, "
+             "dan pesan berikutnya melanjutkannya. Cukup jawab satu baris pendek: iya.</kejadian>")
+
+
 class OtakGagal(Exception):
     pass
 
@@ -304,7 +314,7 @@ class Otak:
             await self._nyalakan()
             try:        # satu putaran kosong juga mengisi cache
                 await asyncio.wait_for(self._tanya(self._dengan_ingatan(
-                    "<kejadian>Kamu baru bangun lagi. Sapa sangat singkat, satu baris.</kejadian>"), None), 30)
+                    PEMANASAN), None), 30)
             except (asyncio.TimeoutError, OSError, OtakGagal) as e:
                 print(f"[otak] pemanasan gagal: {e}")
                 await self.tutup()
@@ -341,7 +351,7 @@ class Otak:
                 raise
             self.giliran += 1
             ekspresi, ucapan = urai(teks)
-            ringkas = re.sub(r"<(layar|laptop|kabar|batin|diri|tahu|ganjalan|dunia)>.*?</\1>", "", pesan, flags=re.S).strip()
+            ringkas = re.sub(r"<(layar|laptop|kabar|batin|diri|tahu|ganjalan|dunia|benang)>.*?</\1>|\n\(Format tiap baris[^\n]*", "", pesan, flags=re.S).strip()
             kejadian = re.match(r"<kejadian>(.*)", ringkas, re.S)       # arahan untuknya panjang dan tidak perlu diingat
             if kejadian and not tanpa_perintah(teks).strip():
                 return ekspresi, ""         # dia memilih diam; tidak ada yang perlu diingat dari itu
