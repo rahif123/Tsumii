@@ -5,7 +5,7 @@ import { pasangAdmin } from "./admin.js";
 import { kocok } from "./buatan.js";
 import { detak, layar, skala } from "./gambar.js";
 import { kudaKuda } from "./kertas.js";
-import { GERAK, Laku, PULAU } from "./laku.js";
+import { BARANG, GERAK, Laku, PULAU } from "./laku.js";
 import { Tempat, waktu } from "./tempat.js";
 import { buatTubuh } from "./tubuh.js";
 
@@ -14,7 +14,7 @@ const jepit = (x, a, b) => min(b, max(a, x)), beda = (a, b) => ((((a - b + PI) %
 const TANDA = { kaget: ["!"], kesal: ["#", "#f0626c"], tertawa: ["♪"], senyum: ["♪", "#ffd98a"], khawatir: ["…"], malu: ["…", "#f59ab3"], suka: ["♥", "#f59ab3"], kagum: ["!", "#ffd98a"], penasaran: ["?"], cemberut: ["#", "#f0626c"], panik: ["💧"], sedih: ["…"], bengong: ["…"], jahil: ["♪"], melet: ["♪"], bangga: ["♪", "#ffd98a"] };
 // Raut mukanya selagi asyik sendiri, bergantian tiap beberapa detik; null = menurut suasana hatinya.
 const MUKA = {
-  buku: ["penasaran", "kagum", null, "bengong", "suka"], teh: ["lega", "suka", null], musik: ["suka", "senyum", "lega"], boneka: ["suka", "jahil", "senyum", "bangga"], rebah: ["lega", "bosan", "bengong", null], kolam: ["penasaran", "kagum", "suka"], tengok: ["penasaran", "bengong"], ayunan: ["tertawa", "senyum", "suka"],
+  buku: ["penasaran", "kagum", null, "bengong", "suka"], teh: ["lega", "suka", null], musik: ["suka", "senyum", "lega"], boneka: ["suka", "jahil", "senyum", "bangga"], rebah: ["lega", "bosan", "bengong", null], kolam: ["penasaran", "kagum", "suka"], tengok: ["penasaran", "bengong"], cari: ["khawatir", "penasaran", "panik", "bengong"], ayunan: ["tertawa", "senyum", "suka"],
   teropong: ["penasaran", "kagum"], langit: ["kagum", "lega", "bengong", "suka"], batu: ["senyum", "kagum", "bangga"], kupu: ["senyum", "kagum", "jahil"], sembunyi: ["jahil", "kedip", "penasaran"], ngambek: ["cemberut", "sinis", "kesal"], menjauh: ["cemberut", "sinis"], mengintip: ["jahil", "penasaran"], gambar: ["penasaran", null, "senyum", "jahil"], hapus: ["jahil", "melet", "jahil", "kedip"], pindah: ["jahil", "bangga", "senyum"],
   tonton: ["penasaran", "kagum", null, "bengong", "jahil", "suka"], buatan: ["bangga", "suka", "kagum", "lega"], kantuk: ["ngantuk"], tidur: ["ngantuk"], diam: [null, null, "penasaran", "bengong", "jahil", "bosan", "sinis", "suka"], jalan: [null, "senyum", "penasaran", "suka"],
 };
@@ -106,6 +106,29 @@ function membangun(dt) {
 }
 function selesaiMembangun(b) { majuLalu[b.id + "/" + b.versi] = 1; kirim({ jenis: "maju", id: b.id, maju: 1 }); tempat.aturBuatan(bangunan); tubuh.muncul("!"); raut("kagum", 1.6, false); setTimeout(() => { if (!d.bicara) raut("bangga", 4, false); }, 1600); setTimeout(() => tubuh.muncul("♪"), 700); }
 
+// --- barangnya yang kamu sembunyikan: badannya yang mencari, server yang mengingat dan berkata-kata (saga/sembunyi.py) ---
+function terimaBarang(x) {
+  const tadi = d.hilang?.apa, sudah = !!d.hilang?.tahu; d.aturHilang(x.hilang, x.hafal);
+  if (d.hilang?.tahu && !sudah) { d.antre = []; tubuh.muncul("!"); raut("kaget", 1.6, false); d.mulai("cari"); }
+  if (x.petunjuk !== undefined && d.tunjukkan(x.petunjuk)) { d.antre = []; tubuh.muncul("?"); raut("sinis", 2.5, false); }
+  if (x.panas !== undefined && d.panas(x.panas)) { d.antre = []; tubuh.muncul(x.panas ? "!" : "…"); }
+  if (x.kembali && sudah && !d.lelap) { tubuh.muncul("!"); raut("lega", 2, false); d.antre = []; d.mulai(BARANG[tadi].kegiatan); d.lari = true; }
+  admin?.segarkan();
+}
+// Proyek yang kalian bangun berdua: lahannya dicari di sini, lalu ditandai lingkaran kapur.
+function terimaProyek(x) {
+  const p = x.kini; d.lahan = p && p.x !== null ? [p.x, p.z] : null;
+  if (p && p.x === null) { let t = null; for (const jari of [2.4, 1.8, 1.2, .7]) if (t = d.cariTempat(jari)) break; t ??= { x: 0, z: 2.5 }; kirim({ jenis: "proyek", aksi: "letak", x: t.x, z: t.z }); }
+  tempat.aturProyek(p); admin?.berproyek(x);
+}
+function mencari(x) {
+  const lalu = (r, ms) => setTimeout(() => { if (!d.bicara) raut(r, 3, false); }, ms); kirim({ jenis: "barang", aksi: x });
+  if (x === "hilang") { tubuh.muncul("?"); raut("kaget", 1.4, false); lalu("khawatir", 1400); }
+  else if (x === "curiga") { tubuh.muncul("#", "#f0626c"); raut("sinis", 5, false); }
+  else if (x === "kosong") { tubuh.muncul("#", "#f0626c"); raut("kesal", 3, false); d.mulai("hentak"); }
+  else if (x === "ketemu") { tubuh.muncul("!"); raut("kagum", 1.5, false); setTimeout(() => tubuh.muncul("♥", "#f59ab3"), 900); lalu("lega", 1500); admin?.segarkan(); }
+}
+
 // --- jahilnya: barangmu dihapus atau dipindahkan. Ketuk dia atau barangnya selagi beraksi, dan dia kepergok. ---
 let ulah = null;
 function mengusik(x) {
@@ -181,7 +204,7 @@ K.addEventListener("pointerup", (e) => {
   if (tekan.apa === "dia") { if (lama < 1200) dicolek(); }
   else if (!tekan.geser && tekan.apa?.benda) { sadar(); tubuh.muncul("?"); d.antre = []; d.mulai("b" + tekan.apa.benda.id); if (d.t - (dialami.buatan ?? -99) > 9) { dialami.buatan = d.t; kirim({ jenis: "alami", apa: "buatan", id: tekan.apa.benda.id }); } }      // kamu menunjuk buatannya
   else if (!tekan.geser && Array.isArray(tekan.apa)) {        // kamu menunjuk sesuatu: dia penasaran, lalu memeriksanya
-    const [x, z] = tekan.apa; tempat.cipratan(x, z); sadar(); if (hypot(x, z) < PULAU + 1) { tubuh.muncul("?"); d.antre = []; d.mulai("tengok", 5, [x, z]); alami("ditunjuk", 60); }
+    const [x, z] = tekan.apa; if (demo?.ketuk(x, z)) { tekan = null; sepi = 0; return; } tempat.cipratan(x, z); sadar(); if (hypot(x, z) < PULAU + 1) { tubuh.muncul("?"); d.antre = []; d.mulai("tengok", 5, [x, z]); alami("ditunjuk", 60); }
   }
   tekan = null; sepi = 0; void e;
 });
@@ -240,11 +263,13 @@ function terima(x) {
   else if (x.jenis === "galat") { henti(); raut("khawatir", 5); tulis(x.teks, "", 6); }
   else if (x.jenis === "gerak") { sepi = 0; const g = []; for (const a of x.aksi) if (EMOTE[a]) setTimeout(() => tubuh.muncul(...EMOTE[a]), g.length * 900); else if (!admin?.menggambar || GERAK.includes(a)) g.push(a); if (ulah && !["hapus", "pindah"].some((k) => g.includes(k))) g.splice(0, g.length, ...g.filter((a) => GERAK.includes(a) && a !== "lompat")); if (g.length) d.susun(g); }
   else if (x.jenis === "bangunan") { terimaBangunan(x.benda); admin?.kabar(x); }
+  else if (x.jenis === "barang") terimaBarang(x);
+  else if (x.jenis === "proyek") terimaProyek(x);
   else if (x.jenis === "usil") mengusik(x);
   else if (x.jenis === "coretan") admin?.bertamu(x);
   else if (x.jenis === "ditolak") admin?.ditolak(x);
   else if (x.jenis === "gambarku") pajang(x);
-  else if (x.jenis === "lakukan" && !admin?.menggambar && !(d.rajuk > 1 && !["tidur", "bangun"].includes(x.apa)) && !ulah && !(d.kegiatan === "gambar" && x.apa !== "tidur") && !d.bicara && !d.antre?.length) { if (x.apa === "bangun") d.mulai("regang"); else d.mulai(x.apa, min(x.lama || 0, 240)); }
+  else if (x.jenis === "lakukan" && !admin?.menggambar && !(d.rajuk > 1 && !["tidur", "bangun"].includes(x.apa)) && !d.hilang?.tahu && !d.kantong && !ulah && !(d.kegiatan === "gambar" && x.apa !== "tidur") && !d.bicara && !d.antre?.length) { if (x.apa === "bangun") d.mulai("regang"); else d.mulai(x.apa, min(x.lama || 0, 240)); }
 }
 // Yang mengganjal di hatinya: badannya berubah saat mulai, saat luluh, dan saat selesai.
 function merajuk(kini, murung) {
@@ -270,14 +295,14 @@ function sambung() {
   ws.onmessage = (m) => terima(JSON.parse(m.data)); ws.onclose = () => { henti(); kabari("Tsumii sedang tidur atau terputus. Mencoba lagi…"); setTimeout(sambung, 2000); };
 }
 if (param.has("contoh")) kabari("");
-else if (param.has("demo")) { ws = demo = await (await import("./demo.js")).bukaDemo({ d, tempat, terima, tampilkan, cuaca, konteks, langit: (j) => { jamPaksa = j; }, sibuk: () => aktif || d.bicara, bahasa: param.get("lang") === "en" ? "en" : "id" }); kabari(""); }
+else if (param.has("demo")) { ws = demo = await (await import("./demo.js")).bukaDemo({ d, tempat, terima, tampilkan, cuaca, konteks, langit: (j) => { jamPaksa = j; }, pandang, sibuk: () => aktif || d.bicara, raut, tubuh, mengusik: () => !!ulah, bahasa: param.get("lang") === "en" ? "en" : "id" }); kabari(""); }
 else sambung();
 
 // --- putaran ----------------------------------------------------------------
 let lalu = performance.now();
-function maju(dt) { d.langkah(dt); demo?.langkah(dt); for (const x of d.siap.splice(0)) if (x === "jadi") selesaiMembangun(d.benda); else if (x === "terhapus" || x === "terpindah") usaiMengusik(x); else if (x === "mulai" && d.kegiatan === "tengok") { d.gerak = null; tubuh.muncul(Math.random() < .5 ? "?" : "…"); } awasiUlah(); mulut(dt); rasakan(dt); membangun(dt); tubuh.langkah(d, dt, kamera.position); tempat.tinggiKepala = tubuh.puncak.y - .46; tempat.langkah(dt, d, kamera.position); if (d.pose === "ayun") { tempat.sudutAyun = tubuh.n.ayun; mengayun(); } ikuti(dt); admin?.langkah(dt); kuda?.userData.cahaya(); d.sorot = admin?.pamer ?? null; d.tinjau = !!admin?.buka && !admin.menggambar && !d.sorot; tempat.singkirkan(kamera.position, d); }
+function maju(dt) { d.langkah(dt); demo?.langkah(dt); for (const x of d.siap.splice(0)) if (x === "jadi") selesaiMembangun(d.benda); else if (x === "terhapus" || x === "terpindah") usaiMengusik(x); else if (["hilang", "curiga", "kosong", "ketemu"].includes(x)) mencari(x); else if (x === "mulai" && d.kegiatan === "tengok") { d.gerak = null; tubuh.muncul(Math.random() < .5 ? "?" : "…"); } awasiUlah(); mulut(dt); rasakan(dt); membangun(dt); tubuh.langkah(d, dt, kamera.position); tempat.tinggiKepala = tubuh.puncak.y - .46; tempat.langkah(dt, d, kamera.position); if (d.pose === "ayun") { tempat.sudutAyun = tubuh.n.ayun; mengayun(); } ikuti(dt); admin?.langkah(dt); kuda?.userData.cahaya(); d.sorot = admin?.pamer ?? null; d.tinjau = !!admin?.buka && !admin.menggambar && !d.sorot; tempat.singkirkan(kamera.position, d); }
 function mengayun() { const a = tubuh.n.ayun ?? 0; tubuh.akar.position.set(d.x, 3.85 - 3.5 * cos(a) - .0, d.z - 3.5 * sin(a)); tubuh.akar.rotation.x = a; }
 function bingkai(ms) { const dt = min(.1, (ms - lalu) / 1000); lalu = ms; tubuh.akar.rotation.x = 0; for (let s = dt; s > 0; s -= .034) maju(min(s, .034)); gambarBalon(dt); if (!tenang) { detak.value = Math.floor(ms / 260) % 4 * .55; kocok.value = Math.floor(ms / 150) % 6; } gl.render(adegan, kamera); jalannya = !param.has("diam") && tampak ? requestAnimationFrame(bingkai) : 0; }
 let tampak = true, jalannya = requestAnimationFrame(bingkai);
 if (sematan) new IntersectionObserver(([e]) => { tampak = e.isIntersecting; if (tampak && !jalannya) { lalu = performance.now(); jalannya = requestAnimationFrame(bingkai); } }).observe(K);       // digulir pergi: dunianya berhenti, tidak menghabiskan baterai
-window.__dunia = { d, tubuh, tempat, pandang, maju, terima, raut, dicolek, dielus, cuaca, tulis, admin, terimaBangunan, mengusik, kepergok, gambar: () => { gambarBalon(.5); gl.render(adegan, kamera); }, kamera, waktu, gl };
+window.__dunia = { terimaBarang, terimaProyek, d, tubuh, tempat, pandang, maju, terima, raut, dicolek, dielus, cuaca, tulis, admin, terimaBangunan, mengusik, kepergok, gambar: () => { gambarBalon(.5); gl.render(adegan, kamera); }, kamera, waktu, gl };

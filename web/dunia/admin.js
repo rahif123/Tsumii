@@ -4,17 +4,17 @@ import * as T from "../pustaka/three.js";
 import { Bidang, TEBAL, WARNA } from "./kertas.js";
 
 const { PI, sin, cos, abs, min, max, hypot, exp, tan } = Math, jepit = (x, a, b) => min(b, max(a, x)), beda = (a, b) => ((((a - b + PI) % (2 * PI)) + 2 * PI) % (2 * PI)) - PI, acakDari = (a) => a[Math.floor(Math.random() * a.length)];
-const NAMA = { pohon: "Pohon", bunga: "Bunga", lampu: "Lampu", bangku: "Bangku", rumah: "Rumah", kolam: "Kolam kecil", pagar: "Pagar", cermin: "Cermin", jamur: "Jamur", kincir: "Kincir angin" }, SIFAT = ["diam", "bergoyang", "melayang", "berputar"], DRAF = "tsumii-coretan";
+const MILIKNYA = { buku: "Buku", boneka: "Boneka kucing", cangkir: "Cangkir teh" }, NAMA = { pohon: "Pohon", bunga: "Bunga", lampu: "Lampu", bangku: "Bangku", rumah: "Rumah", kolam: "Kolam kecil", pagar: "Pagar", cermin: "Cermin", jamur: "Jamur", kincir: "Kincir angin" }, SIFAT = ["diam", "bergoyang", "melayang", "berputar"], DRAF = "tsumii-coretan";
 
 export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang, kirim, raut, sadar, konteks, sibuk, adegan, kanvas, kabari }) {
   const bidang = new Bidang(adegan), alat = document.getElementById("alat"), tombolBuka = document.getElementById("gambar"), mata = { reaksi: 0, lihat: -99, terakhir: 0, ujung: null, pensil: null, warna: "" };
-  let mode = null, stempel = "pohon", pilih = null, datar = false, katalog = Object.keys(NAMA), kembali = null, pesan = "", geser = null, disita = [];
+  let mode = null, stempel = "pohon", umpet = "buku", pilih = null, datar = false, katalog = Object.keys(NAMA), kembali = null, pesan = "", geser = null, disita = [], proyek = null, contohProyek = [];
   const cincin = new T.Mesh(new T.RingGeometry(.93, 1, 48), new T.MeshBasicMaterial({ color: 0x2f7f7a, transparent: true, opacity: .9, depthWrite: false, side: T.DoubleSide })); cincin.rotation.x = -PI / 2; cincin.position.y = .07; cincin.visible = false; adegan.add(cincin);
   const terpilih = () => [...tempat.buatan.values()].find((q) => q.b.id === pilih) ?? null, simpanDraf = () => { try { if (bidang.aktif && !bidang.kosong) localStorage.setItem(DRAF, JSON.stringify({ goresan: bidang.goresan, datar: bidang.datar, di: d.papan })); else localStorage.removeItem(DRAF); } catch { /* penyimpanannya penuh atau dimatikan */ } };
 
   // --- alatnya: baris mode, lalu isi mode itu ---
   function susun() {
-    const fokus = document.activeElement?.closest?.("#alat") ? document.activeElement.dataset.n : null; alat.replaceChildren(); alat.hidden = !mode; alat.className = bidang.aktif ? "" : "tumpuk"; tombolBuka.hidden = !!mode; kanvas.style.cursor = mode === "gambar" || mode === "taruh" ? "crosshair" : "";
+    const fokus = document.activeElement?.closest?.("#alat") ? document.activeElement.dataset.n : null; alat.replaceChildren(); alat.hidden = !mode; alat.className = bidang.aktif ? "" : "tumpuk"; tombolBuka.hidden = !!mode; kanvas.style.cursor = ["gambar", "taruh"].includes(mode) || mode === "umpet" && !d.hilang ? "crosshair" : "";
     if (!mode) return;
     const baris = (nama) => { const q = document.createElement("div"); q.setAttribute("role", "group"); q.setAttribute("aria-label", nama); alat.append(q); return q; };
     const tombol = (induk, nama, klik, { nyala = null, cat = null, utama = false } = {}) => { const b = document.createElement("button"); b.type = "button"; b.dataset.n = nama; if (cat) { b.className = cat[0]; b.style.setProperty(cat[1], cat[2]); b.setAttribute("aria-label", nama); b.title = nama; b.append(document.createElement("i")); } else b.textContent = nama; if (nyala !== null) b.setAttribute("aria-pressed", nyala); if (utama) b.classList.add("utama"); b.addEventListener("click", () => { klik(); susun(); }); induk.append(b); return b; };
@@ -27,6 +27,20 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
     } else {
       if (mode === "gambar") { petunjuk(datar ? "Ketuk tanah tempat kamu mau menggambar jalan, kolam, atau karpet." : "Ketuk tanah tempat gambarmu akan berdiri."); const b = baris("Letak gambar"); tombol(b, "Berdiri", () => { datar = false; }, { nyala: !datar }); tombol(b, "Di tanah", () => { datar = true; }, { nyala: datar }); }
       if (mode === "taruh") { petunjuk(`Ketuk tanah untuk menaruh ${NAMA[stempel].toLowerCase()}.`); const b = baris("Benda"); for (const n of katalog) tombol(b, NAMA[n] ?? n, () => { stempel = n; pesan = ""; }, { nyala: stempel === n }); }
+      if (mode === "umpet") {
+        const h = d.hilang, n = MILIKNYA[h?.apa ?? umpet].toLowerCase(); petunjuk(d.kantong ? `Ketemu. Tsumii sedang membawa pulang ${MILIKNYA[d.kantong].toLowerCase()}nya.` : !h ? `Ketuk tempat untuk menyembunyikan ${n} Tsumii.` : h.tahu ? `Tsumii sedang mencari ${n}nya. Kasih petunjuk lewat obrolan, atau pura-pura tidak tahu.` : `Tsumii belum sadar ${n}nya hilang.`);
+        const b = baris("Barang Tsumii"); if (h) tombol(b, `Kembalikan ${n}`, () => kirim({ jenis: "barang", aksi: "kembali" })); else if (!d.kantong) for (const [k, v] of Object.entries(MILIKNYA)) tombol(b, v, () => { umpet = k; pesan = ""; }, { nyala: umpet === k });
+      }
+      if (mode === "proyek") {
+        const milik = (s) => proyek.bagian.filter((q) => q.siapa === s).map((q) => q.apa + (q.selesai ? " ✓" : q.digarap ? " (sedang digambar)" : "")).join(", ");
+        petunjuk(proyek ? `${proyek.nama[0].toUpperCase() + proyek.nama.slice(1)}. Tsumii: ${milik("tsumii")}. Kamu: ${milik("kamu")}.` : "Bangun sesuatu berdua dengan Tsumii. Bagiannya dibagi, dan dia mengerjakan satu bagian sehari.");
+        const b = baris("Proyek");
+        if (!proyek) for (const [k, nama] of contohProyek) tombol(b, nama[0].toUpperCase() + nama.slice(1), () => kirim({ jenis: "proyek", aksi: "mulai", apa: k }));
+        else {
+          for (const q of proyek.bagian) if (q.siapa === "kamu" && !q.selesai) { const siap = katalog.includes(q.apa); tombol(b, `${siap ? "Taruh" : "Gambar"} ${q.apa}`, () => { if (siap) { stempel = q.apa; ganti("taruh"); } else ganti("gambar"); pesan = `Ketuk di dalam lingkaran kapur untuk ${siap ? "menaruh" : "menggambar"} ${q.apa}.`; }); }
+          tombol(b, "Sudahi proyek", () => kirim({ jenis: "proyek", aksi: "sudahi" }));
+        }
+      }
       if (mode === "atur") {
         const q = terpilih(); petunjuk(q ? `${q.b.nama[0].toUpperCase() + q.b.nama.slice(1)}${q.b.oleh ? "" : ", buatan Tsumii"}. Seret untuk memindahkannya.` : "Ketuk benda untuk memilihnya. Tenda, pohon besar, dan kolam ikan bawaan dunianya tidak bisa diubah."); const b = baris("Ubah benda");
         if (q) {
@@ -39,7 +53,7 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
         for (const x of disita) tombol(b, `Minta balik ${x.nama}`, () => kirim({ jenis: "olah", aksi: "ambil", id: x.id }));
         if (kembali) tombol(b, `Kembalikan ${kembali}`, () => kirim({ jenis: "olah", aksi: "kembalikan" }));
       }
-      const m = baris("Kuasamu"); for (const [n, nama] of [["gambar", "Gambar"], ["taruh", "Taruh benda"], ["atur", "Atur"]]) tombol(m, nama, () => ganti(n), { nyala: mode === n }); tombol(m, "Tutup", tutup, { utama: true });
+      const m = baris("Kuasamu"); for (const [n, nama] of [["gambar", "Gambar"], ["taruh", "Taruh benda"], ["atur", "Atur"], ["umpet", "Umpetin"], ["proyek", "Proyek berdua"]]) tombol(m, nama, () => ganti(n), { nyala: mode === n }); tombol(m, "Tutup", tutup, { utama: true });
     }
     if (fokus) [...alat.querySelectorAll("button")].find((b) => b.dataset.n === fokus || fokus.startsWith("Gerak") && b.dataset.n.startsWith("Gerak"))?.focus();
   }
@@ -77,6 +91,14 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
     for (const x of mulai ? [e] : e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { arahkan(x); const q = bidang.kena(sinar); if (!q) { bidang.akhir(); mata.ujung = null; continue; } mata.ujung = q[2].point.clone(); mata.terakhir = d.t; if (bidang.kini) bidang.lanjut(q); else bidang.mulai(q); }
   }
 
+  // --- menyembunyikan barangnya: tidak di dalam benda, tidak di tempat asalnya, dan tidak di depan matanya ---
+  function sembunyikan(p) {
+    if (d.hilang || d.kantong) return; const h = d.sembunyikan(umpet, ...p);
+    if (!h.gagal) return kirim({ jenis: "barang", aksi: "sembunyi", apa: umpet, x: h.x, z: h.z });
+    pesan = { dekat: "Itu terlalu dekat dengan tempat asalnya. Pilih tempat lain.", dipakai: "Sedang dipakai Tsumii. Tunggu dia selesai.", terlihat: "Tsumii melihatmu. Tunggu dia menjauh, lalu coba lagi." }[h.gagal];
+    if (h.gagal !== "dekat") { tubuh.muncul("!"); raut("sinis", 3, false); kirim({ jenis: "barang", aksi: "ketangkap", apa: umpet }); } susun();
+  }
+
   // --- mouse. true: sudah ditangani di sini ---
   const tanah = (e) => { arahkan(e); const q = sinar.intersectObject(tempat.lantai)[0]; return q && hypot(q.point.x, q.point.z) < 13.1 ? [q.point.x, q.point.z] : null; };
   const V = new T.Vector3();
@@ -105,6 +127,7 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
     else if (k.apa === "benda") { if (k.ke) { if (batal) terpilih()?.akar.position.set(terpilih().b.x, 0, terpilih().b.z); else kirim({ jenis: "olah", aksi: "ubah", id: pilih, x: k.ke[0], z: k.ke[1] }); } }
     else if (!k.geser && !batal && !bidang.aktif) {
       const p = tanah(e); if (mode === "atur") { if (pilih !== null) { pilih = null; susun(); } return true; } if (!p) return true; pesan = "";
+      if (mode === "umpet") { sembunyikan(p); return true; }
       if (mode === "gambar") { bukaBidang({ x: p[0], z: p[1], arah: pandang.putar }, datar); susun(); }
       else if (mode === "taruh") { kirim({ jenis: "olah", aksi: "taruh", benda: stempel, x: p[0], z: p[1], arah: beda(pandang.putar, 0) }); tempat.cipratan(...p); }
     }
@@ -122,6 +145,7 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
 
   function langkah(dt) {
     if (bidang.aktif) { const ujung = bidang.langkah(dt); if (ujung && !mata.pensil) { d.mulai("tunjuk"); raut(acakDari(["jahil", "senyum", "suka"]), 3, false); } else if (ujung && !d.gerak) d.mulai("sentuh"); if (mata.pensil && !ujung) { mata.terakhir = d.t; tubuh.muncul("♪"); simpanDraf(); } mata.pensil = ujung; menemani(); }
+    if (mode === "umpet") { const g = tempat.barang[d.hilang?.apa ?? umpet]; cincin.visible = g.visible; cincin.position.set(g.position.x, g.position.y + .07, g.position.z); cincin.scale.setScalar(.75); return; }
     const q = mode === "atur" ? terpilih() : null; cincin.visible = !!q; if (q) { const r = max(.7, q.b.rancangan.jari) + .3; cincin.position.set(q.akar.position.x, .07, q.akar.position.z); cincin.scale.setScalar(r); }
   }
   tombolBuka.addEventListener("click", () => ganti("gambar"));
@@ -134,6 +158,7 @@ export function pasangAdmin({ d, tubuh, tempat, kamera, sinar, arahkan, pandang,
     bidang, mata, turun, gerak, naik, mengarahkan, langkah, ganti, tutup, jadikan, batal, tempatkan: (t, rebah = false) => { mode ??= "gambar"; datar = rebah; bukaBidang(t, rebah); susun(); }, pilih: (id) => { mode = "atur"; pilih = id; susun(); },
     get buka() { return !!mode; }, get pamer() { return mode && !bidang.aktif && !mata.bebas && mata.pamer && d.t < mata.pamer.sampai ? mata.pamer : null; }, get menggambar() { return bidang.aktif; }, get mode() { return mode; }, get lirik() { return mata.pensil ?? mata.ujung; }, get foto() { return bidang.aktif && !bidang.kosong ? bidang.foto() : null; },
     kabar(x) { if (x.katalog) katalog = x.katalog; disita = x.disita ?? []; if (x.kembali !== undefined) kembali = x.kembali; if (pilih !== null && !x.benda.some((b) => b.id === pilih)) pilih = null; if (mode && !bidang.aktif) susun(); },
+    berproyek(x) { proyek = x.kini; contohProyek = x.contoh; if (mode === "proyek") susun(); }, segarkan() { if (mode === "umpet") susun(); },
     ditolak(x) { pesan = x.teks; susun(); }, bertamu: (x) => bidang.bertamu(x),
   };
   return kini;

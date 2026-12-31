@@ -54,6 +54,20 @@ DUNIA = {
     "kupu": [("しーっ。ちょうちょが、とまってるの。", "Ssst. Ada kupu-kupu hinggap.", "Shh. A butterfly landed on me.", "suka")],
     "ketahuan": [("ね、寝てないわよ！", "A-aku nggak tidur, ya!", "I-I wasn't sleeping!", "malu")],
     "malam": [("もう夜？……ちょっと、眠いかも。", "Sudah malam? ...Agak ngantuk, nih.", "Night already? ...I'm a little sleepy.", "ngantuk")],
+    # mengusik barang yang ditaruh pengunjungnya
+    "ditaruh": [("ちょっと、勝手に置かないでよ。……まあ、いいけど。", "Hei, jangan asal taruh. ...Ya udah, boleh.", "Hey, don't just put things here. ...Well, fine.", "sinis"), ("ふーん、そこに置くんだ。", "Hmm, ditaruh di situ, ya.", "Hmm, so that's where you're putting it.", "penasaran")],
+    "menghapus": [("消しちゃった。……なによ、わたしの世界でしょ。", "Kuhapus. ...Apa? Ini kan duniaku.", "Erased it. ...What? This is my world.", "melet"), ("あれ、どこいったのかしら。わたし、知らないわよ？", "Lho, ke mana, ya? Aku nggak tahu, tuh.", "Huh, where did it go? I have no idea.", "jahil")],
+    "memindah": [("こっちのほうが、いいでしょ。感謝しなさい。", "Lebih bagus di sini, kan. Berterima kasihlah.", "It looks better here, right? You're welcome.", "bangga"), ("ちょっと動かしただけ。文句ある？", "Cuma kugeser sedikit. Kenapa, protes?", "I only moved it a little. Got a problem?", "jahil")],
+    "kepergok": [("ひゃっ！？……な、なにもしてないわよ！", "Hyaa?! ...A-aku nggak ngapa-ngapain!", "Eek?! ...I-I wasn't doing anything!", "panik")],
+    "dibalikin": [("わかったわよ、返せばいいんでしょ、返せば。", "Iya, iya. Kubalikin, puas?", "Fine, fine. I'll give it back, happy?", "cemberut")],
+    # petak umpet barangnya
+    "hilang": [("あれ？ここにあったはずなのに……。", "Eh? Tadi ada di sini, kok...", "Huh? It was right here...", "khawatir")],
+    "curiga": [("ねえ。もしかして、あなたが隠した？", "Hei. Jangan-jangan kamu yang ngumpetin?", "Hey. Did you hide it, by any chance?", "sinis")],
+    "mengaku": [("やっぱり！もう、自分で見つけるからいいわよ。", "Tuh, kan! Huh, biar kucari sendiri.", "I knew it! Hmph, I'll find it myself.", "kesal")],
+    "mengelak": [("ふーん……。目が泳いでるわよ。", "Hmm... Matamu ke mana-mana, tuh.", "Hmm... You're avoiding my eyes.", "sinis")],
+    "ketemu": [("あった！……もう、二度とやらないでよね。", "Ketemu! ...Huh, jangan diulangi, ya.", "Found it! ...Don't ever do that again.", "lega")],
+    "dikembalikan": [("……返してくれるなら、許してあげる。", "...Kalau dikembalikan, kumaafkan.", "...If you're giving it back, I forgive you.", "malu")],
+    "ketangkap": [("こら、見えてるわよ。それ、わたしの。", "Hei, kelihatan, tahu. Itu punyaku.", "Hey, I can see you. That's mine.", "sinis")],
 }
 DARI_APLIKASI = ("elus", "goda", "pusing", "tolak", "intip", "jatuh", "panggil", "bola", "bola_selesai")
 # Di halaman web yang bergeser bukan jendela, jadi terjemahannya disesuaikan.
@@ -73,26 +87,37 @@ def mp3(wav):
     return keluar.getvalue()
 
 
-async def rekam(mesin, semua, awalan=""):
-    daftar = []
+async def rekam(mesin, semua, awalan="", lama=()):
+    """lama: yang sudah direkam sebelumnya; yang kalimat dan rautnya tidak berubah tidak direkam ulang."""
+    daftar, sudah = [], {(k["berkas"], k["ja"], k["raut"]) for k in lama}
     for apa, isi in semua.items():
         for n, (ja, indo, inggris, raut) in enumerate(isi, 1):
             berkas = f"{awalan}{apa}{n}.mp3"
-            (WEB / berkas).write_bytes(mp3(await mesin.ucapkan(ja, raut)))
+            if (berkas, ja, raut) not in sudah or not (WEB / berkas).exists():
+                (WEB / berkas).write_bytes(mp3(await mesin.ucapkan(ja, raut)))
             daftar.append({"apa": apa, "ja": ja, "id": indo, "en": inggris, "raut": raut, "berkas": berkas})
     return daftar
 
 
+def katalog():
+    """Benda jadi yang bisa ditaruh pengunjung: rancangannya sama dengan di aplikasinya."""
+    from saga.bangunan import KATALOG, periksa
+    return [{"apa": n, "nama": {"id": i, "en": e}, "rancangan": periksa({"bagian": KATALOG[n][1], "pakai": {"cara": KATALOG[n][0], "di": [0, .74, 0]}}, longgar=True)}
+            for n, i, e in (("pohon", "Pohon", "Tree"), ("lampu", "Lampu", "Lamp"), ("bangku", "Bangku", "Bench"), ("jamur", "Jamur", "Mushroom"), ("rumah", "Rumah", "House"), ("cermin", "Cermin", "Mirror"))]
+
+
 async def utama(hanya=""):
     WEB.mkdir(exist_ok=True)
+    (WEB.parent / "dunia/katalog.json").write_text(json.dumps(katalog(), ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8", newline="\n")
     mesin = Aivis("花音", alamat=os.environ.get("SAGA_AIVIS", "http://127.0.0.1:10101"))
     chibi = {k: [(ja, GANTI.get(ja, indo), INGGRIS[ja], raut) for ja, indo, raut in isi] for k, isi in {**KHUSUS, **{k: SERUAN[k] for k in DARI_APLIKASI}}.items()}
     try:
         assert await mesin.nyalakan(), "AivisSpeech tidak bisa dinyalakan"
         for nama, semua, awalan in (("suara", chibi, ""), ("dunia", DUNIA, "d_")):
             if hanya in ("", nama):
-                daftar = await rekam(mesin, semua, awalan)
-                (WEB / f"{nama}.json").write_text(json.dumps({"suara": "AivisSpeech: 花音", "kalimat": daftar}, ensure_ascii=False, indent=1) + "\n", "utf-8", newline="\n")
+                catatan = WEB / f"{nama}.json"
+                daftar = await rekam(mesin, semua, awalan, json.loads(catatan.read_text("utf-8"))["kalimat"] if catatan.exists() else ())
+                catatan.write_text(json.dumps({"suara": "AivisSpeech: 花音", "kalimat": daftar}, ensure_ascii=False, indent=1) + "\n", "utf-8", newline="\n")
                 print(nama, len(daftar), "kalimat,", sum((WEB / k["berkas"]).stat().st_size for k in daftar) // 1024, "KB")
     finally:
         await mesin.tutup()

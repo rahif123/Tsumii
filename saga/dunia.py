@@ -14,7 +14,7 @@ LAKU = {"buku": "membaca buku di bawah pohon", "teh": "minum teh", "musik": "men
         "batu": "melompati batu-batu kolam", "kupu": "mengejar kupu-kupu", "sembunyi": "bersembunyi di balik pohon", "ngambek": "duduk membelakanginya karena sebal", "menjauh": "menjauh darinya",
         "kantuk": "terkantuk-kantuk", "tengok": "berjongkok memeriksa sesuatu di tanah", "dekati": "menghampirinya", "jalan": "jalan-jalan", "berputar": "berputar-putar", "regang": "meregangkan badan",
         "gambar": "menggambar sesuatu yang baru untuk duniamu dengan pensil", "buatan": "menikmati buatanmu sendiri", "tonton": "menemaninya menggambar di duniamu",
-        "hapus": "diam-diam menghapus barang buatannya", "pindah": "memindahkan barang sesuka hatimu", "diam": "berdiri santai"}
+        "hapus": "diam-diam menghapus barang buatannya", "pindah": "memindahkan barang sesuka hatimu", "cari": "mencari barangmu yang hilang", "diam": "berdiri santai"}
 KE_BADAN = {"buku": "buku", "teh": "teh", "musik": "musik", "boneka": "boneka", "rebah": "rebah", "tidur": "tidur", "jalan": "jalan", "sembunyi": "intip"} | {
     k: k for k in ("kolam", "ayunan", "teropong", "langit", "batu", "kupu", "gambar", "buatan")}
 GERAK = ("dekati", "menjauh", "lompat", "putar", "regang", "angguk", "geleng", "miring", "lambai", "tunjuk", "sentuh", "mundur", "hentak", "mengintip", "sembunyi_muka")
@@ -23,6 +23,8 @@ KENAL = {*GERAK, *EMOTE, *LAKU, "tenda", "pohon"}
 MASUK = re.compile(r"\b(?:masuk|buka\w*|lihat|liat|main|pergi|pindah|ajak|tunjuk\w*)\b.{0,18}\bdunia(?:mu|nya| ?kamu| ?lu| ?lo| ?tsumi+)\b", re.I)
 SUARA = {"gumam", "ucap", "lanjut", "tulis", "selesai", "diam", "mikir", "galat", "lakukan", "gerak", "melihat"}
 # (yang terjadi, selalu dikomentari?). Badannya sudah bereaksi lebih dulu; ini hanya bahan untuk kata-katanya.
+# Nama proyek dikutip dari obrolan, jadi tanpa ini kadang ikut masuk ke kalimat Jepangnya.
+DI_JEPANG = " Di bagian Jepang, sebut nama proyek dan barangnya dalam bahasa Jepang."
 KEJADIAN = {
     "masuk": ("Dia baru saja masuk ke duniamu dan melihatmu di sini. Sambut dengan gengsimu.", True),
     "ketahuan": ("Kamu ketiduran, lalu dia muncul dan kamu tersentak bangun. Mengelak: kamu tidak tidur, kok.", True),
@@ -46,10 +48,22 @@ KEJADIAN = {
     "menghapus": ("Karena jahil, kamu baru saja menghapus {nama} yang dia buat di duniamu, di depan matanya, dan kamu puas sekali. Kamu masih ingat bentuknya, jadi bisa kembali kalau dia memintanya. Goda dia atau pura-pura tidak bersalah. Jangan menghina buatannya.", True),
     "memindah": ("Kamu baru saja mengangkat {nama} milik dia dan memindahkannya ke dekat {tujuan}, tanpa bertanya, karena menurut seleramu lebih cocok di situ. Beri satu alasan seleramu yang khas kamu.", True),
     "kepergok": ("Kamu sedang diam-diam mengusik {nama} buatannya, lalu dia memergokimu. Benda itu tidak jadi kamu apa-apakan. Mengelak dengan panik dan gengsi.", True),
+    "hilang": ("Kamu mau memakai {barang}, tapi tidak ada di tempatnya! Tadi masih ada. Kamu bingung dan mulai mencarinya. Gumamkan saja, jangan langsung menuduh.", True),
+    "curiga": ("Kamu sudah mencari {barang} ke beberapa tempat dan tidak ketemu. Sekarang kamu menghampiri dia dengan mata menyipit: cuma ada kalian berdua di sini. Tanyai dia, apakah dia yang menyembunyikannya.", True),
+    "tertipu": ("Kamu lari memeriksa {tempat} karena petunjuk dia, dan {barang} tidak ada di situ. Kamu ditipu. Protes.", True),
+    "ketemu": ("Kamu menemukan {barang} di dekat {tempat}! {bagaimana} Kamu memeluknya dan membawanya pulang. Lega, tapi omeli dia dulu dengan gengsimu. Barang tidak bisa berjalan sendiri.{balas}", True),
+    "dikembalikan": ("Dia mengembalikan {barang} yang tadi disembunyikannya. Lega, tapi gengsi: omeli sebentar.", True),
+    "ketangkap": ("Dia mencoba mengambil {barang} di depan matamu, dan kamu langsung memergokinya. Barangnya tidak jadi diambil. Tegur dengan curiga.", True),
+    "membalas": ("Ini balasanmu karena tadi dia menyembunyikan {barang}: kamu baru saja {ulah}. Sekarang kalian impas. Umumkan dengan puas. Barangnya bisa kembali kalau dia memintanya; jangan menghina buatannya.", True),
+    "mengajak": ("Kamu ingin membangun {proyek} di duniamu, tapi berdua dengan dia, pelan-pelan beberapa hari. Bagianmu: {milikku}. Bagian dia: {miliknya}. Ajak dia sekarang: satu pertanyaan jelas yang menyebut {proyek} dan bertanya apakah dia mau membuatnya bersamamu. Gengsi: seolah kamu cuma butuh tenaga tambahan." + DI_JEPANG, True),
+    "proyek_mulai": ("Kalian sepakat membangun {proyek} bersama di duniamu selama beberapa hari. Bagianmu: {milikku}. Bagian dia: {miliknya}. Kamu baru saja menggambar lingkaran kapur di tanah sebagai tempatnya. Semangat, tapi tutupi dengan gengsi." + DI_JEPANG, True),
+    "proyek_bagiannya": ("Dia baru saja memasang {bagian} di {proyek} kalian, salah satu bagiannya. {sisa} Akui kerjanya sedikit, dengan gengsimu." + DI_JEPANG, True),
+    "proyek_jadi": ("{proyek} yang kamu dan dia bangun bersama {lama} akhirnya selesai! Bagianmu: {milikku}. Bagian dia: {miliknya}. Rayakan berdua. Kamu bangga dan agak malu mengakuinya." + DI_JEPANG, True),
     "iseng": ("Kamu sedang asyik sendiri di duniamu dan dia melihatmu dari jendela. Putuskan sendiri: cukup @gerak tanpa ucapan, atau bergerak sambil menggumamkan satu hal kecil "
               "tentang yang sedang kamu lakukan, lihat, atau pikirkan.", True)}
 
-BERBENDA = {k for k, (teks, _) in KEJADIAN.items() if "{nama}" in teks}        # tentang buatannya; hanya "buatan" yang boleh datang dari halamannya
+BARANGNYA = {k for k, (teks, _) in KEJADIAN.items() if "{barang}" in teks}      # tentang barangnya yang disembunyikan (sembunyi.py)
+BERBENDA = {k for k, (teks, _) in KEJADIAN.items() if "{nama}" in teks or "{proyek}" in teks} | BARANGNYA        # tentang buatannya; hanya "buatan" yang boleh datang dari halamannya
 SEKILAS = {"ditaruh", "digeser"}        # pengguna bisa melakukannya berkali-kali berturut-turut, jadi tidak selalu dikomentari
 
 
@@ -67,7 +81,8 @@ def pilih_gerak(isi, bangunan=None):
 class Dunia:
     JEDA, SEJAM = 22, 30                    # detik antarkomentar; komentar sejam yang membutuhkan Claude
 
-    def __init__(self, jam=time.monotonic, acak=random, bangunan=None, gambaran=None):
+    def __init__(self, jam=time.monotonic, acak=random, bangunan=None, gambaran=None, sembunyi=None, proyek=None):
+        self.sembunyi, self.proyek = sembunyi, proyek
         self.jam, self.acak, self.ws, self.bangunan, self.benda, self.gambaran = jam, acak, None, bangunan, None, gambaran
         self.laku, self.di, self.pose, self.hujan, self.tidur = "diam", "", "berdiri", False, False
         self.komentar, self.lalu, self.nanti = [], -1e9, 0
@@ -129,11 +144,11 @@ class Dunia:
         buatan = self.bangunan.untuk_otak() if self.bangunan else ""
         return (f"<dunia>Kamu berada di duniamu sendiri, padang kecil yang melayang, dan dia melihatmu dari jendela. Di sana {waktu}{', hujan' if self.hujan else ''}. "
                 f"Kamu sedang {sedang}{f', dekat {self.di}' if self.di else ''}. Yang ada: tenda, pohon besar dan buku, pemutar piringan hitam, meja teh, kolam ikan dengan batu pijakan, ayunan, "
-                f"teropong, kupu-kupu{'; ditambah yang disebut di bawah ini' if buatan else ''}; jangan menyebut benda lain seolah ada. {buatan}{f' {self.gambaran.untuk_otak()}' if self.gambaran else ''}\n"
+                f"teropong, kupu-kupu{'; ditambah yang disebut di bawah ini' if buatan else ''}; jangan menyebut benda lain seolah ada. {buatan}{f' {self.sembunyi.untuk_otak()}' if self.sembunyi else ''}{f' {self.proyek.untuk_otak()}' if self.proyek else ''}{f' {self.gambaran.untuk_otak()}' if self.gambaran else ''}\n"
                 "Di dunia ini kamu berkuasa: apa pun yang kamu mau bisa kamu gambar sampai menjadi nyata, dan buatanmu sendiri boleh kamu bongkar. Dia punya kuasa yang sama: menggambar, menaruh, memindahkan, dan menghapus benda di sini. Kalian membangunnya bersama.\n"
                 f"{self.cara_pindah()}"
                 f"Di sini badanmu bicara lebih dulu. Baris PERTAMA selalu: @gerak lalu 1 sampai 4 gerakan urut dipisah koma, dari: {', '.join(GERAK)}; pergi melakukan: "
-                f"{', '.join(k for k in LAKU if k not in GERAK and k not in ('diam', 'tengok', 'kantuk', 'gambar', 'buatan', 'tonton', 'hapus', 'pindah'))}{', atau nama buatanmu untuk pergi ke sana' if buatan else ''}; tanda di atas kepala: {' '.join(EMOTE)}. Pilih yang cocok dengan perasaan dan maksudmu, jangan itu-itu saja. "
+                f"{', '.join(k for k in LAKU if k not in GERAK and k not in ('diam', 'tengok', 'kantuk', 'gambar', 'buatan', 'tonton', 'hapus', 'pindah', 'cari'))}{', atau nama buatanmu untuk pergi ke sana' if buatan else ''}; tanda di atas kepala: {' '.join(EMOTE)}. Pilih yang cocok dengan perasaan dan maksudmu, jangan itu-itu saja. "
                 "Kalau dia menyuruhmu ke suatu tempat atau melakukan sesuatu di sana, lakukan (boleh sambil protes).\n"
                 "Sesudah itu ucapanmu SANGAT pendek: satu baris, 1 sampai 6 kata, seperti orang yang asyik dengan dunianya sendiri. Boleh menggantung (…). Jangan menjelaskan gerakanmu."
                 + (" Kalau dia bertanya sungguhan atau sedang ada masalah, jawab benar-benar, boleh dua atau tiga baris." if menjawab else "")

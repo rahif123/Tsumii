@@ -338,14 +338,23 @@ class Bangunan:
         hari, kini = self._hari("ulah"), self.jam()
         if not tenang or self.d["gatal"] < self.GATAL or self.garapan or self.d["jatah"].get(hari, 0) >= self.ULAH or self.d.get("tobat", "") > f"{kini:%Y-%m-%dT%H:%M}":
             return None
-        boleh = [b for b in self.d["benda"] if b.get("oleh") and not b.get("kunci") and max(b["kapan"], b.get("aman", "")) <= f"{kini - timedelta(minutes=3):%Y-%m-%dT%H:%M}"]
-        if not boleh:
+        if not (x := self._sasaran(acak)):
             return None
-        b, apa = acak.choice(boleh), "pindah" if len(self.d["disita"]) >= self.SIMPANAN or acak.random() < .5 else "hapus"
         self.d["gatal"] = 0.
         self.d["jatah"][hari] = self.d["jatah"].get(hari, 0) + 1
         self.simpan()
+        return x
+
+    def _sasaran(self, acak):
+        boleh = [b for b in self.d["benda"] if b.get("oleh") and not b.get("kunci") and not b.get("proyek") and max(b["kapan"], b.get("aman", "")) <= f"{self.jam() - timedelta(minutes=3):%Y-%m-%dT%H:%M}"]
+        if not boleh:
+            return None
+        b, apa = acak.choice(boleh), "pindah" if len(self.d["disita"]) >= self.SIMPANAN or acak.random() < .5 else "hapus"
         return b, apa, acak.choice([k for k in TEMPAT if k != self.dekat_apa(b)])
+
+    def balas(self, acak=random):
+        """Membalas barangnya yang disembunyikan. Yang dikunci tetap aman, dan larangan mengusik tetap berlaku."""
+        return None if self.garapan or self.d.get("tobat", "") > f"{self.jam():%Y-%m-%dT%H:%M}" else self._sasaran(acak)
 
     def urung(self):
         """Ulahnya tidak jadi, misalnya karena penggunanya sedang membangun: dicoba lagi sebentar lagi."""
@@ -485,15 +494,18 @@ class Bangunan:
         rancangan = periksa(d, longgar)
         if aksi == "ganti" and lama:
             baru = {**lama, "nama": nama, "alasan": alasan, "rancangan": rancangan, "maju": 0., "versi": lama["versi"] + 1, "kapan": f"{self.jam():%Y-%m-%dT%H:%M}"}
-            if rancangan["jari"] > lama["rancangan"]["jari"] + .05:
-                baru["x"] = baru["z"] = None                    # tidak muat lagi di tempat lamanya
+            if isinstance(tuju := self.d.get("sebelah", {}).get(permintaan), list):
+                baru["dekat"] = tuju
+            if rancangan["jari"] > lama["rancangan"]["jari"] + .05 or isinstance(tuju, list):
+                baru["x"] = baru["z"] = None                    # tidak muat lagi di tempat lamanya, atau pindah ke proyek kalian
             self.d["benda"] = [baru if b is lama else b for b in self.d["benda"]]
         elif self.penuh:
             raise Salah("duniamu sudah penuh; pakai aksi ganti atau bongkar dengan id yang ada")
         else:
             self.d["nomor"] += 1
-            sebelah = self.cari(self.d.get("sebelah", {}).get(permintaan))
-            aksi, baru = "buat", {"id": self.d["nomor"], "versi": 1, "nama": nama, "alasan": alasan, "minta": bool(permintaan), "dekat": sebelah["id"] if sebelah else d.get("dekat") if d.get("dekat") in TEMPAT else None,
+            sebelah = self.d.get("sebelah", {}).get(permintaan)            # nomor benda, atau [x, z] proyek kalian
+            sebelah = sebelah if isinstance(sebelah, list) else (self.cari(sebelah) or {}).get("id")
+            aksi, baru = "buat", {"id": self.d["nomor"], "versi": 1, "nama": nama, "alasan": alasan, "minta": bool(permintaan), "dekat": sebelah if sebelah else d.get("dekat") if d.get("dekat") in TEMPAT else None,
                                   "kapan": f"{self.jam():%Y-%m-%dT%H:%M}", "x": None, "z": None, "arah": 0., "maju": 0., "rancangan": rancangan}
             self.d["benda"].append(baru)
         self.simpan()

@@ -3,7 +3,7 @@
 import * as T from "../pustaka/three.js";
 import { K, TINTA, bahan, benda as bendaDasar, bola, cahaya, goresan, kanvas, kelompok, kotak, lembar, lengkung, putaran, tabung, taruh, untai } from "./gambar.js";
 import { Buatan, kocok, malam as gelapnya, waktu as jamnya } from "./buatan.js";
-import { BATU, PULAU, TEMPAT } from "./laku.js";
+import { BARANG, BATU, PULAU, TEMPAT } from "./laku.js";
 const { PI, sin, cos, abs, max, min, floor } = Math;
 // Tempat kupu-kupu suka singgah: tutup teko, corong gramofon, puncak lentera, tumpukan buku, batu
 const SINGGAH = [[7.5, 1.2, 3.55], [-5.3, .58, -4.6], [-3.6, 1.95, -7.2], [10.9, 1.95, 2.6], [-8.6, 1.95, 7.4], [5.2, 3.98, 9.0], [0, .5, 12.6], [-10.8, .55, 7.6]];
@@ -21,7 +21,7 @@ export class Tempat {
     this.matahari = new T.DirectionalLight(0xffffff, PI); this.matahari.position.set(-9, 17, 11); this.matahari.castShadow = true;
     const b = this.matahari.shadow; b.mapSize.set(1536, 1536); b.camera.left = b.camera.bottom = -16; b.camera.right = b.camera.top = 16; b.camera.far = 50; b.bias = -.0012; b.normalBias = .03;
     adegan.add(this.matahari);
-    this.buatan = new Map(); this.pudar = []; this.langit(); this.tanah(); this.perabot(); this.kupu_kupu(); this.cuaca();
+    this.buatan = new Map(); this.pudar = []; this.langit(); this.tanah(); this.perabot(); this.kupu_kupu(); this.cuaca(); this.barang_barang();
   }
 
   langit() {
@@ -132,6 +132,36 @@ export class Tempat {
     });
   }
 
+  // Lingkaran kapur di tanah: tempat proyek yang kalian bangun berdua.
+  aturProyek(p) {
+    if (this.lahan?.id === p?.id) return; if (this.lahan) { this.lahan.pudar = true; this.lahanLalu = this.lahan; } this.lahan = null; if (!p || p.x === null) return;
+    const lukisan = kanvas(900, 900, (x) => {
+      for (let i = 0; i < 26; i++) { const a = i / 26 * 2 * PI; goresan(x, lengkung(450, 450, 400, a, a + .15, 5), 11, "#8d63c9", 3); }
+      x.font = '700 50px "Segoe Print","Comic Sans MS",cursive'; x.textAlign = "center"; x.fillStyle = "#6a49a5"; x.fillText(p.nama, 450, 790);
+    }), m = new T.Mesh(new T.PlaneGeometry(9.4, 9.4), new T.MeshBasicMaterial({ map: lukisan, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); m.renderOrder = -2; this.isi.add(taruh(m, p.x, .014, p.z, -PI / 2)); this.lahan = { id: p.id, m };
+  }
+  atur_lahan(dt) {
+    if (this.lahan) { const o = this.lahan.m.material; o.opacity = min(.85, o.opacity + dt * .5); }
+    const q = this.lahanLalu; if (q && (q.m.material.opacity -= dt * .4) <= 0) { q.m.removeFromParent(); q.m.geometry.dispose(); q.m.material.map.dispose(); q.m.material.dispose(); this.lahanLalu = null; }
+  }
+
+  // Barangnya sendiri, yang bisa kamu sembunyikan; bentuknya sama dengan yang dipegangnya.
+  barang_barang() {
+    const w = (coret) => bahan(K.kertas, { coret, rapat: 7 }), kucing = kelompok(taruh(benda(bola(.24, 1, .9, .8, 9), K.kertas, { sudut: 0 }), 0, .2), taruh(benda(bola(.2, 1.1, .9, .9, 9), K.kertas, { sudut: 0 }), 0, .47, .04));
+    for (const k of [-1, 1]) kucing.add(taruh(benda(new T.ConeGeometry(.07, .14, 4), K.kertas, { garis: 1.4 }), .13 * k, .65, .03, 0, 0, -.25 * k), taruh(benda(bola(.026, 1, 1, 1, 6), TINTA, { garis: 0, sudut: 0 }), .07 * k, .49, .215));
+    this.barang = {
+      buku: kelompok(taruh(benda(kotak(.56, .11, .42), w(0x2f9a92), { garis: 1.8 }), 0, .06), taruh(benda(kotak(.5, .07, .4), K.kertas, { garis: 1 }), .04, .06, .02), taruh(benda(bola(.055, 1, .5, 1, 6), K.kuning, { garis: 1, sudut: 0 }), 0, .12)),
+      boneka: kucing,
+      cangkir: kelompok(benda(putaran([[0, 0], [.11, 0], [.18, .2], [.145, .2], [.1, .05], [0, .05]], 10), K.kertas, { garis: 1.8, sudut: 0 }), taruh(benda(new T.TorusGeometry(.065, .022, 5, 9), K.kertas, { garis: 1.2, sudut: 0 }), .2, .1)) };
+    for (const [n, g] of Object.entries(this.barang)) { taruh(g, BARANG[n].rumah[0], BARANG[n].tinggi, BARANG[n].rumah[1], 0, { buku: .5, boneka: .6, cangkir: .4 }[n]); this.isi.add(g); }
+  }
+  atur_barang(d, dt) {
+    for (const [n, g] of Object.entries(this.barang)) {
+      const h = d.hilang?.apa === n ? d.hilang : null, [x, z] = h ? [h.x, h.z] : BARANG[n].rumah, y = h ? 0 : BARANG[n].tinggi, p = g.position; g.visible = d.kantong !== n && (!!h || !d.pakai(n));
+      if (Math.hypot(p.x - x, p.z - z) > .01) { g.scale.setScalar(max(.01, g.scale.x - dt * 5)); if (g.scale.x < .05) { p.set(x, y, z); this.cipratan(x, z); } } else { p.y = y; g.scale.setScalar(min(1, g.scale.x + dt * 5)); }        // lenyap di sini, muncul di sana
+    }
+  }
+
   cuaca() {
     const n = 320; this.tetes = [];
     for (let i = 0; i < n; i++) this.tetes.push([(Math.random() - .5) * 32, Math.random() * 13, (Math.random() - .5) * 32]);
@@ -173,7 +203,7 @@ export class Tempat {
     for (const { nyala, s } of this.lentera) { const v = malam ? .85 + .08 * sin(t * 5) : 0; nyala.color.set(malam ? 0xffdf86 : K.kertas); s.material.opacity += (v - s.material.opacity) * min(1, kk * 2); s.visible = s.material.opacity > .01; }
     this.daun.rotation.set(.012 * sin(t * .9), 0, .014 * sin(t * .7)); if (d.kegiatan === "musik" && !d.tujuan) this.piring.rotation.y += dt * 3;
     this.ayun.rotation.x = d.pose === "ayun" ? this.sudutAyun ?? 0 : (this.sudutAyun = (this.sudutAyun ?? 0) * Math.exp(-dt * .5)) * cos(t * 1.9);
-    this.langkah_ikan(dt, t); jamnya.value = t; gelapnya.value += ((malam ? 1 : 0) - gelapnya.value) * kk;
+    this.atur_barang(d, dt); this.atur_lahan(dt); this.langkah_ikan(dt, t); jamnya.value = t; gelapnya.value += ((malam ? 1 : 0) - gelapnya.value) * kk;
     for (const q of this.buatan.values()) {
       q.atur(q.b.maju);
       if (q.b === d.bawa || q.dibawa) {               // diangkat di atas kepalanya; yang besar mengecil sedikit supaya muat di tangannya

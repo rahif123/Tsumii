@@ -19,6 +19,8 @@ from .batin import RASA, Batin, Perenung, baca_wikipedia
 from .belajar import KURIKULUM, Belajar, Pelajar
 from .benang import Benang
 from .bangunan import KATALOG, TEMPAT, Bangunan, Perancang, Salah
+from .proyek import CONTOH, Proyek
+from .sembunyi import BARANG, Sembunyi
 from .dunia import BERBENDA, KEJADIAN, MASUK, SUARA, Dunia, pilih_gerak
 from .ganjalan import Ganjalan
 from .gambaran import CARA_CORET, Gambaran, baca_coretan
@@ -121,12 +123,15 @@ class Tsumii:
         self.seruan_lalu, self.seruan_pada, self.suasana = None, -1e9, None
         self.bangunan = Bangunan(AKAR / os.environ.get("SAGA_BANGUNAN", ".bangunan.json"))      # yang dia bangun sendiri di sana
         self.merancang = None
+        self.sembunyi = Sembunyi(AKAR / os.environ.get("SAGA_SEMBUNYI", ".sembunyi.json"))      # barangnya yang disembunyikan penggunanya
+        self.proyek = Proyek(AKAR / os.environ.get("SAGA_PROYEK", ".proyek.json"))        # yang sedang mereka bangun berdua
+        self.balas_pada, self.balas_habis, self.balas_apa, self.bercerita = None, 0., "", None
         self.ulah = None                # barang penggunanya yang sedang dia hapus atau pindahkan
-        self.dunia = Dunia(bangunan=self.bangunan, gambaran=self.gambaran)    # tempat tinggal 3D-nya; selama terbuka, dia ada di sana dan bukan di desktop
+        self.dunia = Dunia(bangunan=self.bangunan, gambaran=self.gambaran, sembunyi=self.sembunyi, proyek=self.proyek)    # tempat tinggal 3D-nya; selama terbuka, dia ada di sana dan bukan di desktop
 
     def jati_diri(self):
         """Hubungan kalian dan kehidupannya sendiri, dibaca lagi tiap sesi Claude yang baru."""
-        return "\n".join(filter(None, (self.akrab.untuk_otak(), self.kenangan.untuk_otak(), self.sahabat.untuk_otak(), self.belajar.untuk_otak(), self.batin and self.batin.untuk_otak(), not self.dunia.buka and self.bangunan.untuk_otak())))
+        return "\n".join(filter(None, (self.akrab.untuk_otak(), self.kenangan.untuk_otak(), self.sahabat.untuk_otak(), self.belajar.untuk_otak(), self.batin and self.batin.untuk_otak(), not self.dunia.buka and self.sembunyi.ingatan(), not self.dunia.buka and self.proyek.untuk_otak(), not self.dunia.buka and self.bangunan.untuk_otak())))
 
     async def siarkan(self, data):
         # Dia hanya ada di satu tempat: selama dunianya terbuka, ucapan dan gerakannya terjadi di sana.
@@ -239,7 +244,13 @@ class Tsumii:
             return await self.adu_suit(tangan)
         if (apa := permainan.ajakan(teks)) in ("suit", "bola") and await self.mulai_main(apa):
             return
-        pesan += await self.soal_barangnya(teks)
+        barang = await self.soal_barangnya(teks)
+        if not barang and (self.dunia.buka or self.proyek.kini):
+            isi, berubah = self.proyek.ucapan(teks)
+            barang = f"\n({isi})" if isi else ""
+            if berubah:
+                await self.kirim_proyek()
+        pesan += barang
         self.mulai_bicara(pesan + self.akrab.isyarat(teks), dari_pengguna=True, lihat=not foto and pantau.minta_dilihat(teks), foto=foto)
 
     async def kabari_rasa(self, tadi):
@@ -475,7 +486,11 @@ class Tsumii:
             await self.kirim_bangunan()
             if self.gambaran.d["foto"]:
                 await ws.send_json(self.gambaran.untuk_dunia())
-            self.alami("masuk")
+            await ws.send_json(self.sembunyi.untuk_dunia())
+            await self.kirim_proyek()
+            sindir, proyek = self.sembunyi.singgung(), self.proyek.singgung()
+            if self.alami("masuk", tambah=sindir or proyek):            # satu hal saja sekali datang
+                (self.sembunyi if sindir else self.proyek).tersinggung()
         else:
             self.gambaran.mulai(False)
 
@@ -484,18 +499,125 @@ class Tsumii:
             await self.dunia.ws.send_json({"jenis": "bangunan", "benda": self.bangunan.d["benda"], "katalog": list(KATALOG), "kembali": (self.bangunan.dibuang or {}).get("nama"),
                                           "disita": [{"id": b["id"], "nama": b["nama"]} for b in self.bangunan.d["disita"][-3:]]})
 
+    # --- barangnya yang disembunyikan penggunanya
+    async def kirim_barang(self, **lain):
+        if self.dunia.buka:
+            await self.dunia.ws.send_json(self.sembunyi.untuk_dunia(**lain))
+
+    def ceritakan(self, apa, **lain):
+        """Kejadian yang sayang kalau terlewat hanya karena dia sedang bicara: ditunggu sebentar."""
+        async def tunggu():
+            for _ in range(30):
+                if self.alami(apa, **lain):
+                    return
+                await asyncio.sleep(.5)
+        if self.bercerita and not self.bercerita.done():
+            self.bercerita.cancel()
+        self.bercerita = asyncio.create_task(tunggu())
+
+    async def soal_barangku(self, d):
+        """Kabar dari halamannya: barangnya disembunyikan atau dikembalikan, atau pencariannya sampai di satu tahap."""
+        s, aksi = self.sembunyi, d.get("aksi")
+        if aksi == "sembunyi":
+            s.taruh(d)
+            return await self.kirim_barang()
+        if aksi == "ketangkap" and d.get("apa") in BARANG and not s.hilang:
+            return self.ceritakan("ketangkap", barang=BARANG[d["apa"]][0])
+        if not s.hilang:
+            return
+        barang = BARANG[s.hilang["apa"]][0]
+        if aksi == "kembali":
+            r = s.selesai("dia")
+            await self.kirim_barang(kembali=True)
+            if r["tahu"]:
+                self.ceritakan("dikembalikan", barang=barang)
+        elif aksi == "hilang" and s.sadar():
+            if self.batin:
+                self.batin.catat_jejak(f"kehilangan {barang} dan mencarinya ke mana-mana")
+            self.ceritakan("hilang", barang=barang)
+        elif aksi == "curiga" and s.menuduh():
+            if s.hilang["jawab"] != "mengaku":
+                self.ceritakan("curiga", barang=barang)
+        elif aksi == "kosong" and (tempat := s.kosong()):
+            self.ceritakan("tertipu", barang=barang, tempat=tempat)
+        elif aksi == "ketemu" and s.mencari:
+            r = s.selesai("tsumii")
+            await self.kirim_barang()
+            tempat = s.dekat(r["x"], r["z"])
+            if membalas := s.ingin_membalas() and bool(self.bangunan.balas()):
+                kini = time.monotonic()
+                self.balas_pada, self.balas_habis, self.balas_apa = kini + random.uniform(35, 100), kini + 900, barang
+            if self.batin:
+                self.batin.alami("bermain")
+                self.batin.catat_jejak(f"menemukan {barang} di dekat {tempat}, sesudah dia menyembunyikannya")
+            bagaimana = "Petunjuk dia kali ini benar." if r["petunjuk"] else {"mengaku": "Dia sudah mengaku pelakunya.", "mengelak": "Padahal tadi dia bilang tidak tahu apa-apa."}.get(r["jawab"], "")
+            self.ceritakan("ketemu", barang=barang, tempat=tempat, bagaimana=bagaimana, balas=" Diam-diam kamu merencanakan balasan kecil; isyaratkan saja, jangan sebut apa." if membalas else "")
+
+    # --- proyek berdua
+    async def kirim_proyek(self):
+        if self.dunia.buka:
+            await self.dunia.ws.send_json(self.proyek.untuk_dunia())
+
+    def _isi_proyek(self, p, bagian):
+        return {"proyek": p["nama"], "milikku": ", ".join(a for s, a in bagian if s == "tsumii"), "miliknya": ", ".join(a for s, a in bagian if s == "kamu")}
+
+    async def soal_proyek(self, d):
+        """Dari halamannya: memilih proyek, menyudahinya, atau letak lingkaran kapurnya."""
+        p, aksi = self.proyek, d.get("aksi")
+        if aksi == "mulai" and p.contoh(d.get("apa")):
+            self.ceritakan("proyek_mulai", **self._isi_proyek(p.kini, [(b["siapa"], b["apa"]) for b in p.kini["bagian"]]))
+        elif aksi == "letak" and not p.letak(d) or aksi == "sudahi" and p.kini and not p.batal():
+            return
+        await self.kirim_proyek()
+
+    async def maju_proyek(self, benda, bagian):
+        """Satu bagian selesai. Kembalikan True kalau seluruhnya selesai (dan sudah diceritakan)."""
+        benda["proyek"] = self.proyek.kini["id"]
+        self.bangunan.simpan()
+        jadi = self.proyek.tamat()
+        await self.kirim_proyek()
+        if jadi:
+            if self.batin:
+                self.batin.catat_jejak(f"menyelesaikan {jadi['nama']} berdua dengannya")
+                self.batin.terasa("senang", f"{jadi['nama']} yang kalian bangun berdua sudah jadi")
+            self.ceritakan("proyek_jadi", lama=self.proyek.lama(jadi), **self._isi_proyek(jadi, jadi["bagian"]))
+        return bool(jadi)
+
+    def mengajak(self):
+        """Sesekali, alih-alih menggumam sendiri, dia mengajak membangun sesuatu berdua."""
+        kunci = self.proyek.mau_mengajak(self.akrab.tahap) if self.batin and self.batin.d["mandiri"] and not (self.ganjalan.merajuk or self.ganjalan.murung or self.ganjalan.sedang_berat) else ""
+        if not kunci or random.random() > .3:
+            return False
+        nama, a, b = CONTOH[kunci]
+        if self.alami("mengajak", proyek=nama, milikku=", ".join(a), miliknya=", ".join(b)):
+            self.proyek.mengajak(kunci)
+            return True
+        return False
+
+    async def periksa_balas(self):
+        """Waktunya membalas? Hanya kalau dia melihat, tidak sedang susah, dan kalian tidak sedang bicara."""
+        if self.balas_pada is None or time.monotonic() < self.balas_pada:
+            return
+        g, self.balas_pada = self.ganjalan, time.monotonic() + 10
+        if time.monotonic() > self.balas_habis or self.batin and not self.batin.d["mandiri"]:
+            self.balas_pada = None
+        elif not (self.ulah or not self.dunia.buka or self.dunia.tidur or self.didengar or self.gambaran.menggambar or self.sembunyi.hilang or g.merajuk == 2 or g.murung or g.sedang_berat or pantau.lama_diam() > 120 or self.tugas and not self.tugas.done()):
+            if x := self.bangunan.balas():
+                self.balas_pada = None
+                await self.berulah(*x, balas=True)
+
     async def periksa_usil(self):
         """Tiap menit di dunianya: mungkin tangannya gatal ingin mengusik barang penggunanya. Hanya kalau pemiliknya sedang ada untuk melihat, dan tidak sedang susah."""
         if self.ulah and time.monotonic() - self.ulah["pada"] < 90:
             return
         self.ulah = None
         g = self.ganjalan
-        tenang = self.batin.d["mandiri"] and pantau.lama_diam() < 120 and not (self.didengar or self.gambaran.menggambar or g.merajuk == 2 or g.murung or g.sedang_berat or self.tugas and not self.tugas.done())
+        tenang = self.batin.d["mandiri"] and pantau.lama_diam() < 120 and self.balas_pada is None and not (self.sembunyi.mencari or self.didengar or self.gambaran.menggambar or g.merajuk == 2 or g.murung or g.sedang_berat or self.tugas and not self.tugas.done())
         if x := self.bangunan.usil(self.batin.d["diri"], tenang):
             await self.berulah(*x)
 
-    async def berulah(self, benda, apa, dekat, diminta=False):
-        self.ulah = {"id": benda["id"], "apa": apa, "dekat": dekat, "pada": time.monotonic(), "diminta": diminta}
+    async def berulah(self, benda, apa, dekat, diminta=False, balas=False):
+        self.ulah = {"id": benda["id"], "apa": apa, "dekat": dekat, "pada": time.monotonic(), "diminta": diminta, "balas": balas}
         await self.dunia.ws.send_json({"jenis": "usil", "id": benda["id"], "apa": apa, "dekat": dekat})
 
     async def usai_usil(self, d):
@@ -512,16 +634,29 @@ class Tsumii:
             if self.batin:
                 self.batin.alami("bermain")
                 self.batin.catat_jejak(f"{'menghapus' if u['apa'] == 'hapus' else 'memindahkan'} {benda['nama']}{'nya, karena jahil' if u['apa'] == 'hapus' else ''}")
-            if not u["diminta"]:
+            if u["balas"]:
+                self.ceritakan("membalas", barang=self.balas_apa, ulah=f"menghapus {benda['nama']} buatannya" if u["apa"] == "hapus" else f"memindahkan {benda['nama']} miliknya ke dekat {TEMPAT[b.dekat_apa(benda)]}")
+            elif not u["diminta"]:
                 self.alami("menghapus" if u["apa"] == "hapus" else "memindah", benda, tujuan=TEMPAT[b.dekat_apa(benda)])        # tempat yang dituju bisa saja penuh
         elif hasil == "kepergok" and benda:
             self.alami("kepergok", benda)
+        elif u["balas"]:
+            self.balas_pada = time.monotonic() + 20         # belum sempat: dicoba lagi sebentar lagi
         elif not u["diminta"]:
             b.urung()
 
     async def soal_barangnya(self, teks):
         """'balikin!' dan 'jangan dihapus' dijalankan program, supaya janjinya sungguh terjadi. Kembalikan catatan untuk Claude."""
         b, catatan = self.bangunan, []
+        if self.dunia.buka and self.sembunyi.hilang:
+            tahu = self.sembunyi.mencari
+            isi, aksi = self.sembunyi.ucapan(teks, b.bernama)
+            if aksi or self.sembunyi.mencari != tahu:
+                await self.kirim_barang(**(aksi or {}))
+            if isi:
+                if self.bercerita:
+                    self.bercerita.cancel()         # yang tadi mau dia katakan sudah basi
+                return f"\n({isi})"
         if self.ulah and self.dunia.buka and (re.search(r"\b(?:jangan|stop|berhenti|batal|jadi)\b", teks, re.I) if self.ulah["diminta"] else CEGAH.search(teks)):
             nama = (b.cari(self.ulah["id"]) or {}).get("nama")
             self.ulah = None
@@ -546,11 +681,19 @@ class Tsumii:
                 pass
         elif aksi == "taruh":
             benda, kejadian = b.taruh(d), "ditaruh"
+            if benda and (bagian := self.proyek.dari_pengguna(benda)):
+                kejadian = ""
+                nama = self.proyek.kini["nama"]
+                if not await self.maju_proyek(benda, bagian):
+                    self.ceritakan("proyek_bagiannya", proyek=nama, bagian=bagian["apa"], sisa=self.proyek.sebut_sisa())
         elif aksi == "ubah":
             benda, apa = b.ubah(d)
             kejadian = "digeser" if apa == "pindah" and benda and not benda.get("oleh") else ""
         elif aksi == "hapus":
             benda = b.buang(d.get("id"))
+            if benda and self.proyek.kini:
+                self.proyek.dihapus(benda["id"])
+                await self.kirim_proyek()
             kejadian = "dihapusnya" if benda and not benda.get("oleh") else ""
         elif aksi == "kembalikan":
             benda = b.kembalikan()
@@ -564,6 +707,10 @@ class Tsumii:
             return
         if aksi == "coret":
             self.gambaran.benda = benda["id"]
+            if bagian := self.proyek.dari_pengguna(benda, digambar=True):
+                nama = self.proyek.kini["nama"]
+                if not await self.maju_proyek(benda, bagian):
+                    d = {**d, "proyek": f" Gambar ini dia buat sebagai bagiannya ({bagian['apa']}) untuk {nama} yang kalian bangun berdua."}
             await self.lihat_gambar({**d, "selesai": True})
         elif kejadian:
             self.alami(kejadian, benda)
@@ -578,8 +725,10 @@ class Tsumii:
 
     def periksa_bangunan(self):
         """Dia ingin menambah sesuatu di dunianya, atau tadi diminta? Hanya selagi dia di sana, terjaga, dan tidak sedang mengobrol."""
-        if not self.batin or not self.dunia.buka or self.dunia.tidur or self.didengar or self.gambaran.menggambar or self.ganjalan.merajuk == 2 or (self.tugas and not self.tugas.done()) or (self.merancang and not self.merancang.done()):
+        if not self.batin or not self.dunia.buka or self.dunia.tidur or self.sembunyi.mencari or self.didengar or self.gambaran.menggambar or self.ganjalan.merajuk == 2 or (self.tugas and not self.tugas.done()) or (self.merancang and not self.merancang.done()):
             return
+        if not self.bangunan.d["minta"] and not self.bangunan.garapan and (b := self.proyek.giliranku()):
+            self.bangunan.minta(self.proyek.dicoba(b), [self.proyek.kini["x"], self.proyek.kini["z"]])
         if self.bangunan.perlu(mandiri=self.batin.d["mandiri"] and pantau.lama_diam() < 300):
             self.merancang = asyncio.create_task(self.rancang())
 
@@ -611,18 +760,26 @@ class Tsumii:
         b.gagal = 0
         print(f"[bangunan] {aksi} {benda['nama']}: {benda['alasan']}")
         self.batin.catat_jejak({"buat": f"mulai menggambar {benda['nama']} di dunianya", "ganti": f"menggambar ulang {benda['nama']} di dunianya"}.get(aksi, f"menghapus {benda['nama']} dari dunianya"))
+        if self.proyek.kini and self.proyek.digarap(permintaan, benda):
+            await self.kirim_proyek()
         await self.kirim_bangunan()
         self.alami({"buat": "ingin_usul" if permintaan else "ingin"}.get(aksi, aksi), benda)
 
-    def bangunan_maju(self, d):
+    async def bangunan_maju(self, d):
         if b := self.bangunan.maju(d):
             print(f"[bangunan] {b['nama']} selesai")
             if self.batin:
                 self.batin.catat_jejak(f"selesai membuat {b['nama']} di dunianya")
                 self.batin.terasa("senang", f"{b['nama']} buatanmu sudah jadi")
-            self.alami("jadi", b)
+            tambah = ""
+            if self.proyek.kini and (bagian := self.proyek.selesai_digambar(b)):
+                nama = self.proyek.kini["nama"]
+                if await self.maju_proyek(b, bagian):
+                    return
+                tambah = f" Ini bagianmu ({bagian['apa']}) untuk {nama} yang kalian bangun berdua. {self.proyek.sebut_sisa()}"
+            self.alami("jadi", b, tambah=tambah)
 
-    def alami(self, apa, benda=None, **lain):
+    def alami(self, apa, benda=None, tambah="", **lain):
         """Sesuatu terjadi padanya di dunianya. Badannya sudah bereaksi; di sini diputuskan apakah dia juga berkata sesuatu."""
         if (self.tugas and not self.tugas.done()) or self.didengar or not self.dunia.boleh(apa):
             return False
@@ -632,7 +789,7 @@ class Tsumii:
             return False
         def sesudah():
             self.pengamat.tak_dijawab = max(0, self.pengamat.tak_dijawab - 1)       # gumamannya di dunia bukan ajakan mengobrol
-        if jadi := self.mulai_bicara(f"<kejadian>{KEJADIAN[apa][0].format(nama=benda['nama'], alasan=re.sub(r'(?<![.!?])$', '.', benda['alasan'] or 'rahasia'), **lain) if benda else KEJADIAN[apa][0]}</kejadian>", sesudah=sesudah):
+        if jadi := self.mulai_bicara(f"<kejadian>{KEJADIAN[apa][0].format(nama=benda['nama'], alasan=re.sub(r'(?<![.!?])$', '.', benda['alasan'] or 'rahasia'), **lain) if benda else KEJADIAN[apa][0].format(**lain) if lain else KEJADIAN[apa][0]}{tambah}</kejadian>", sesudah=sesudah):
             self.dunia.berkomentar()
         return jadi
 
@@ -664,7 +821,7 @@ class Tsumii:
                     self.perintah_gambar(perintah, isi)
                 elif perintah == "bangun" and boleh_bangun:
                     self.bangunan.minta(isi, g.benda)
-        self.mulai_bicara(f"<kejadian>{g.bahan(d.get('warna'), selesai, hadiah, boleh_bangun, self.ganjalan.merajuk == 2)}</kejadian>", foto=foto, sesudah=sesudah)
+        self.mulai_bicara(f"<kejadian>{g.bahan(d.get('warna'), selesai, hadiah + (d.get('proyek') or '' if selesai else ''), boleh_bangun, self.ganjalan.merajuk == 2)}</kejadian>", foto=foto, sesudah=sesudah)
 
     def mendung(self):
         """Hujan di dunianya mengikuti hujan sungguhan kalau kotanya diketahui; None: dunianya punya cuaca sendiri."""
@@ -819,6 +976,7 @@ class Tsumii:
                     self.sahabat.kosongkan()
                     self.ganjalan.kosongkan()
                     self.bangunan.lupakan_alasan()
+                    self.sembunyi.lupakan()
                     self.benang.lupakan()
                     if self.batin:
                         self.batin.kosongkan()
@@ -855,6 +1013,10 @@ class Tsumii:
             elif perintah == "bangun":
                 if "<kejadian>" not in pesan and self.bangunan.minta(isi):         # hanya dari obrolan; keinginannya sendiri punya jalurnya sendiri
                     kabar.append(f"Dia akan membuat {isi}" + ("" if self.dunia.buka else " begitu dunianya dibuka"))
+            elif perintah == "proyek":
+                if "<kejadian>" not in pesan and self.dunia.buka and self.proyek.dari_claude(isi):
+                    kabar.append(f"Proyek kalian: {self.proyek.kini['nama']}. Bagianmu: {', '.join(b['apa'] for b in self.proyek.sisa('kamu'))}")
+                    asyncio.create_task(self.kirim_proyek())
             elif perintah in ("coret", "namai"):
                 self.perintah_gambar(perintah, isi)
             elif perintah == "pindah" and self.dunia.buka and not self.ulah and not self.gambaran.menggambar:
@@ -864,6 +1026,8 @@ class Tsumii:
                     kabar.append(f"{b['nama']} kamu kunci, jadi tidak dia pindahkan")
                 elif b and b.get("aman", "") > f"{self.bangunan.jam():%Y-%m-%dT%H:%M}" and ("<kejadian>" in pesan or not re.search(r"pindah|geser|taruh|taro", pesan, re.I)):
                     pass                # baru saja dikembalikannya; jangan langsung diusik lagi
+                elif b and b["x"] is not None and self.bangunan.dekat_apa(b) == tempat and "<kejadian>" in pesan:
+                    pass                # sudah di situ: dia hanya menceritakan yang barusan dilakukannya
                 elif b and tempat and b["maju"] >= 1 and b["x"] is not None:
                     asyncio.create_task(self.berulah(b, "pindah", tempat, True))
             elif perintah == "bongkar":
@@ -1187,10 +1351,11 @@ class Tsumii:
                     print(f"[laptop] {type(e).__name__}: {e}")
             if self.klien:
                 try:
-                    if self.dunia.iseng(pantau.lama_diam()) and not self.gambaran.menggambar and not self.alami("iseng"):
+                    if self.dunia.iseng(pantau.lama_diam()) and not self.gambaran.menggambar and not self.sembunyi.mencari and not self.mengajak() and not self.alami("iseng"):
                         self.dunia.tunda()
                     self.periksa_waktu()
                     self.periksa_bangunan()
+                    await self.periksa_balas()
                 except Exception as e:
                     print(f"[waktu] {type(e).__name__}: {e}")
 
@@ -1306,6 +1471,10 @@ async def ws_masuk(req):
                 saga.gambaran.mulai(d.get("buka"))
             elif jenis == "usil" and ws is saga.dunia.ws:
                 await saga.usai_usil(d)
+            elif jenis == "proyek" and ws is saga.dunia.ws:
+                await saga.soal_proyek(d)
+            elif jenis == "barang" and ws is saga.dunia.ws:
+                await saga.soal_barangku(d)
             elif jenis == "olah" and ws is saga.dunia.ws:
                 await saga.olah(d)
             elif jenis == "gambarku" and ws is saga.dunia.ws:
@@ -1321,7 +1490,7 @@ async def ws_masuk(req):
             elif jenis == "tempatkan" and ws is saga.dunia.ws:
                 saga.bangunan.tempatkan(d)
             elif jenis == "maju" and ws is saga.dunia.ws:
-                saga.bangunan_maju(d)
+                await saga.bangunan_maju(d)
             elif jenis == "penuh" and ws is saga.dunia.ws:
                 saga.bangunan.tidak_muat(d.get("id"))
             elif jenis == "badan_dunia" and ws is saga.dunia.ws:
